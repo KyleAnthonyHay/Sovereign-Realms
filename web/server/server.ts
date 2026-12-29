@@ -73,6 +73,11 @@ const web = http.createServer((q, r) => {
 })
 
 // (gone: he left on purpose; his side is kept, and he may come back to it, until the battle ends)
+// (a state on its way from one player to another who comes back; size, at, left, sum as he gave them)
+interface Ask { from: WebSocket; at: number; left: number; sum: number; size: number; parts: Buffer[]; got: number; done: (whole: boolean) => void }
+const asks = new Map<number, Ask>(); let asked = 0
+// So many turns are run again within a second or two; who missed more is handed the battle as it stands (at most so many bytes, within so long)
+const MISSED = +(process.env.MISSED ?? 1200), STATE_MAX = 48 * 1024 * 1024, STATE_MS = 8000
 interface Seat { id: number; key: string; name: string; side: 0 | 1; ws: WebSocket | null; gone: boolean }
 // (v: which build the host's page is, as it names itself: src/net/version.ts)
 interface Room { v: string; code: string; seats: Seat[]; difficulty: number; mode: string; fog: boolean; map: string; seed: number; random: boolean; started: boolean; turn: number; log: [number, unknown][]; now: Map<number, unknown[]>; paused: boolean; sums: Map<number, number>; apart: boolean; idle: number; song: number; songAt: number }
@@ -84,7 +89,10 @@ const say = (s: Seat, m: object) => { if (s.ws?.readyState === 1) s.ws.send(JSON
 const all = (r: Room, m: object) => { const t = JSON.stringify(m); for (const s of r.seats) if (s.ws?.readyState === 1) s.ws.send(t) }
 const host = (r: Room) => r.seats[0] as Seat | undefined
 const people = (r: Room) => r.seats.map((s) => ({ id: s.id, name: s.name, side: s.side, here: !!s.ws, host: s === host(r) }))
-const lobby = (r: Room) => { for (const s of r.seats) say(s, { t: 'lobby', key: s.key, lobby: { code: r.code, players: people(r), difficulty: r.difficulty, mode: r.mode, fog: r.fog, random: r.random, map: r.map, started: r.started, you: s.id } }) }
+const lobby = (r: Room) => { for (const s of r.seats) say(s, { t: 'lobby', key: s.key, lobby: { code: r.code, players: people(r), difficulty: r.difficulty, mode: r.mode, fog: r.fog, random: r.random, map: r.map, started: r.started, you: s.id, near } }) }
+/** this machine's address in the house's network (what a friend there types), not those of virtual machines or tunnels */
+const homes = () => Object.entries(os.networkInterfaces()).filter(([n]) => !/vethernet|wsl|virtual|vmware|docker|tailscale|zerotier|hamachi|vpn/i.test(n)).flatMap(([, l]) => l ?? []).filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')).map((a) => a.address).sort((a, b) => +b.startsWith('192.168.') - +a.startsWith('192.168.'))
+const near = homes().map((a) => `http://${a}:${PORT}`)[0]
 const setup = (r: Room, s: Seat) => ({ map: r.map, seed: r.seed, difficulty: r.difficulty, mode: r.mode, fog: r.fog, heroes: [0, 1].map((t) => r.seats.some((x) => x.side === t)), players: people(r), you: s.id })
 // A room's soundtrack is one for all in it: the room keeps "which song, since when" and every game plays from that place.
 let songs: number[] | null = null
@@ -107,7 +115,7 @@ setInterval(() => {
 
 const wss = new WebSocketServer({ server: web, path: '/ws', maxPayload: 64 * 1024 })
 wss.on('connection', (ws) => {
-  let room: Room | null = null, me: Seat | null = null, budget = 200
+  let room: Room | null = null, me: Seat | null = null, budget = 200, waits = false, giving: Ask | null = null
   const refill = setInterval(() => { budget = Math.min(200, budget + 60) }, 1000)
   const refuse = (why: string) => { ws.send(JSON.stringify({ t: 'no', why })) }
   /** a page of another build works the battle out otherwise: refused, with a line its player can read (AVLGameMode::PreLogin) */
@@ -128,20 +136,34 @@ wss.on('connection', (ws) => {
     }
   }
   /** a player is back at his side: the battle so far, and the room's song; from nothing he holds nobody in his hand */
-  const back = (r: Room, s: Seat, have: number) => {
-    sit(r, s); if (!have) r.now.set(s.id, [{ c: 'away' }])
-    say(s, { t: 'start', setup: setup(r, s), log: r.log.filter(([n]) => n >= have), turn: r.turn, key: s.key, code: r.code }); say(s, { t: 'pause', on: r.paused, by: host(r)?.name ?? '' })
+  const back = (r: Room, s: Seat, have: number, plain = false) => {
+    const from = plain || r.turn - have <= MISSED ? undefined : r.seats.find((x) => x !== s && x.ws?.readyState === 1)?.ws
+    if (!from) { seated(r, s, have, null); return }
+    // (one who missed much gets the state itself from another player's game; should it not come, the orders)
+    const q = ++asked; waits = true
+    const a: Ask = { from, at: 0, left: 0, sum: 0, size: 0, parts: [], got: 0, done: (whole) => { clearTimeout(late); asks.delete(q); waits = false; if (ws.readyState !== 1 || room) return; if (rooms.get(r.code) !== r) { refuse('That battle is over'); return } seated(r, s, have, whole ? a : null) } }
+    const late = setTimeout(() => a.done(false), STATE_MS); asks.set(q, a)
+    from.send(JSON.stringify({ t: 'fetch', q }))
+  }
+  const seated = (r: Room, s: Seat, have: number, a: Ask | null) => {
+    sit(r, s); if (!have || a) r.now.set(s.id, [{ c: 'away' }])
+    const at = a ? a.at : have
+    say(s, { t: 'start', setup: setup(r, s), log: r.log.filter(([n]) => n >= at), turn: r.turn, key: s.key, code: r.code, ...(a ? { state: { at, left: a.left, sum: a.sum, size: a.size } } : {}) }); if (a) for (const p of a.parts) ws.send(p)
+    say(s, { t: 'pause', on: r.paused, by: host(r)?.name ?? '' })
     all(r, { t: 'back', name: s.name, id: s.id }); if (r.song >= 0) tune(r, s)
     for (const x of r.seats) if (!x.ws) say(s, { t: 'left', name: x.name, id: x.id, left: x.gone })
   }
   ws.on('error', () => {})
-  ws.on('close', () => { clearInterval(refill); go(false) })
-  ws.on('message', (raw) => {
+  ws.on('close', () => { clearInterval(refill); for (const a of [...asks.values()]) if (a.from === ws) a.done(false); go(false) })
+  ws.on('message', (raw, bytes) => {
+    // (only what was asked of him, and no more than he said)
+    if (bytes) { const a = giving; if (!a) return; const b = raw as Buffer; a.parts.push(b); a.got += b.length; if (a.got >= a.size) { giving = null; a.done(a.got === a.size) } return }
     if (budget-- <= 0) return
     let m: Record<string, unknown>
     try { m = JSON.parse(String(raw)) as Record<string, unknown> } catch { return }
     if (!m || typeof m !== 'object') return
     if (m.t === 'ping') { ws.send(JSON.stringify({ t: 'pong', at: m.at })); return }
+    if (waits) return
     if (!room || !me) {
       if (m.t === 'make') {
         if (rooms.size >= 200) { refuse('The server is full'); return }
@@ -155,7 +177,7 @@ wss.on('connection', (ws) => {
         if (r.started) {
           // (with the code he comes back to his own side, from any page of his: known by his key, else by his name)
           const free = r.seats.filter((x) => !x.ws), own = free.find((x) => x.key === m.key) ?? free.find((x) => x.name === clean(m.name))
-          if (own) back(r, own, 0); else refuse(free.length ? 'That side belongs to the player who left the match: only they can rejoin it' : 'That battle has already begun')
+          if (own) back(r, own, 0, m.plain === true); else refuse(free.length ? 'That side belongs to the player who left the match: only they can rejoin it' : 'That battle has already begun')
           return
         }
         if (r.seats.length >= SEATS) { refuse('That room is full'); return }
@@ -165,7 +187,7 @@ wss.on('connection', (ws) => {
         const r = rooms.get(String(m.code ?? '')), s = r?.seats.find((x) => x.key === m.key)
         if (!r || !s) { refuse('That battle is over'); return }
         if (other(r, m.v)) return
-        if (r.started) back(r, s, typeof m.have === 'number' ? m.have : 0); else { sit(r, s); lobby(r) }
+        if (r.started) back(r, s, Number.isInteger(m.have) && (m.have as number) > 0 ? m.have as number : 0, m.plain === true); else { sit(r, s); lobby(r) }
       }
       return
     }
@@ -184,11 +206,17 @@ wss.on('connection', (ws) => {
         if (was === undefined) { r.sums.set(k, v); if (r.sums.size > 40) r.sums.delete(r.sums.keys().next().value!) } else if (was !== v && !r.apart) { r.apart = true; console.warn(`room ${r.code}: the battles differ at step ${k}`); all(r, { t: 'apart' }) }
         break
       }
+      case 'state': {
+        const a = asks.get(m.q as number); if (!a || a.from !== ws || a.size) break
+        const n = (v: unknown, top: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= top
+        if (!n(m.size, STATE_MAX) || !m.size || !n(m.at, r.turn) || !n(m.left, 10) || typeof m.sum !== 'number') { a.done(false); break }
+        a.size = m.size as number; a.at = m.at as number; a.left = m.left as number; a.sum = m.sum; giving = a; break
+      }
       case 'leave': go(true); break
     }
   })
 })
 web.listen(PORT, () => {
-  const near = Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => `http://${a!.address}:${PORT}`)
-  console.log(`Sovereign Realms  http://localhost:${PORT}\n${near.length ? 'on this network:  ' + near.join('  ') : ''}`)
+  const all = homes().map((a) => `http://${a}:${PORT}`)
+  console.log(`Sovereign Realms  http://localhost:${PORT}\n${all.length ? 'on this network:  ' + all.join('  ') : ''}`)
 })

@@ -106,7 +106,7 @@ export function put(snap: Snap, r: Roots, older = false) {
       for (let k = 1; k < n.length; k += 2) { child(n[k], undefined, undefined); const key = n[k]; child(n[k + 1], m?.get(typeof key === 'string' && key[0] === "'" ? key.slice(1) : key), first) }
     } else if (kind === 3) { o = free instanceof Set ? free : new Set(); for (let k = 1; k < n.length; k++) child(n[k], undefined, undefined) }
     else {
-      const keys = shapes[n[1] as number]
+      const keys = shapes[n[1] as number]; if (keys.includes('__proto__')) throw new Error('not a kept battle')      // (it may come from another player's page)
       if (kind === 5) { if (!free || plain(free) || Array.isArray(free)) throw new Error('a part of the battle is missing'); o = free }
       else o = free && plain(free) && !Array.isArray(free) && Object.keys(free).join('\n') === keys.join('\n') ? free : {}
       for (let k = 0; k < keys.length; k++) child(n[k + 2], (f as Any | undefined)?.[keys[k]], (like[i] as Any | undefined)?.[keys[k]])

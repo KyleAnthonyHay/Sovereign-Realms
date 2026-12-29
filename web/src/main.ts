@@ -5,7 +5,7 @@ import { Sound } from './core/audio.ts'
 import { DIFFICULTY, type Difficulty, type Mode } from './core/rules.ts'
 import { Game, type Settings } from './game.ts'
 import { ANGLES, Eye, type Angle } from './input/camera.ts'
-import { Room, Solo, lastSeat, seat, serverUrl, type Lobby, type Setup } from './net/link.ts'
+import { Room, Solo, lastSeat, seat, serverUrl, type Lobby, type Setup, type Shared } from './net/link.ts'
 import { ME } from './core/me.ts'
 import { AUTO, QUICK, RULES_AGE, drop, keep, kept as keptBattles, problem, type Kept } from './core/saves.ts'
 import { unpack, type Snap } from './net/snapshot.ts'
@@ -13,7 +13,7 @@ import { G } from './render/shade.ts'
 import { RUNGS, Smart } from './render/smart.ts'
 import { View, type Quality } from './render/view.ts'
 import { World } from './sim/world.ts'
-import { I, asset, clock, h, icon } from './ui/dom.ts'
+import { I, asset, clock, copied, h, icon } from './ui/dom.ts'
 import { Hud } from './ui/hud.ts'
 import { Loading } from './ui/loading.ts'
 import { mapView } from './ui/mapview.ts'
@@ -153,7 +153,7 @@ async function begin() {
   }
   const enter = (r: Room) => {
     room = r
-    r.onLobby = lobby; r.onStart = (s) => void launch(s, r); r.onSong = (song, ago) => sound.music.net({ song, ago })
+    r.onLobby = lobby; r.onStart = (s, state) => void launch(s, r, state); r.onFetch = () => game?.link === r ? game.shared : null; r.onSong = (song, ago) => sound.music.net({ song, ago })
     // (after the end one may go on watching; else the match is over for him too)
     r.onGone = (why) => { room = null; if (game && game.world.over >= 0) game.note(why, 26); else if (game) { game.note(why, 31, true); game.paused = true; setTimeout(() => { quit(); many(why) }, 2500) } else many(why) }
     r.onNote = (t, bad) => game?.note(t, bad ? 31 : 27, bad)
@@ -167,14 +167,15 @@ async function begin() {
   }
   const lobby = (l: Lobby) => {
     if (game) return
-    const me = l.players.find((p) => p.id === l.you)!, boss = me.host, link = `${location.origin}${location.pathname}#${l.code}`
+    const me = l.players.find((p) => p.id === l.you)!, boss = me.host, here = /^(localhost|127\.|\[::1\])/.test(location.host) && import.meta.env.PROD && l.near ? l.near + '/' : location.origin + location.pathname, link = `${here}#${l.code}`
     const side = (s: 0 | 1, t: string) => { const ps = l.players.filter((p) => p.side === s); return h('button.side' + (me.side === s ? '.on' : ''), { onclick: () => room?.tell({ t: 'side', side: s }) }, h('b', null, t), ...(ps.length ? ps.map((p) => h('div' + (p.here ? '' : '.soft'), null, p.name + (p.host ? ' (host)' : '') + (p === me && !p.host ? ' (you)' : ''))) : [h('div.soft', null, `${DIFFICULTY[l.difficulty]} commander`)])) }
-    const copy = big('Copy link', () => { void navigator.clipboard?.writeText(link).then(() => { copy.textContent = 'Copied' }) })
+    const copy = big('Copy link', () => { void copied(link).then((ok) => { copy.textContent = ok ? 'Copied' : 'Not copied'; if (!ok) prompt('The link to this match', link) }) })
     const alone = l.players.every((p) => p.side === me.side)
     const drawn = l.random ?? true
     const mySide = boss ? seg([['r', 'Random'], [0, 'North'], [1, 'South']] as const, drawn ? 'r' : me.side, (v) => { if (v === 'r') room?.tell({ t: 'random', on: true }); else { room?.tell({ t: 'random', on: false }); room?.tell({ t: 'side', side: v, all: true }) } }) : null
     const out = () => { room?.leave(); room = null; title() }
     open(veil([h('div.sheet.panel', null, h('h2', null, 'Match code ', h('span.codeb', null, l.code)), h('div.row', { style: 'align-items:center;margin-bottom:14px' }, h('p.soft', { style: 'flex:1' }, 'Friends join with this code or the link. Players on one side share a realm; an empty side is led by the commander.'), copy),
+      here === location.origin + location.pathname ? null : h('p.kept1', null, `In the same network they open ${here}`),
       mySide ? h('div.lab', null, 'Your side') : null, mySide, h('div.sides', { style: 'margin-top:10px' }, side(0, drawn ? 'First side' : 'North Temple'), side(1, drawn ? 'Second side' : 'South Temple')), drawn ? h('div.hintline', null, 'Which side gets the north is drawn by lot when it begins.') : null,
       h('div.lab', null, 'Match'), modes(l.mode ?? 'normal', boss), h('div.lab', null, 'Fog of war'), boss ? seg(ON, l.fog ?? true, (v) => room?.tell({ t: 'mode', fog: v })) : h('div.wide', { style: 'margin-top:0;opacity:.7' }, `${l.fog ?? true ? 'On' : 'Off'}  (the host decides)`),
       alone ? h('div.lab', null, 'Enemy commander') : null, alone ? seg(DIFFICULTY.map((n, i) => [i as Difficulty, n] as const), l.difficulty, (v) => room?.tell({ t: 'level', difficulty: v }), !boss) : null,
@@ -289,14 +290,19 @@ async function begin() {
   const breath = () => new Promise((r) => setTimeout(r, 60))
   /** all is ready: a battle alone stands still until Enter is pressed (nothing of this goes into its log) */
   const hold = async (g: Game) => { if (!run.up) return; g.paused = true; await breath(); await run.ready(true); if (game === g) { g.paused = false; if (g.hero) g.led.lock() } }
-  const launch = async (s: Setup, r: Room | null) => { if (hasty) { start(s, r); return } run.show(); await breath(); start(s, r); if (r) { await breath(); await run.ready(false) } else await hold(game!) }
+  const launch = async (s: Setup, r: Room | null, state?: Shared) => {
+    if (r && state) { if (!hasty) { run.show(); await breath() } try { start(s, r, null, state.snap, state.sum); r.stands() } catch (e) { console.warn('the state cannot be put back:', e); r.anew(); return } void run.ready(false); return }
+    if (hasty) { start(s, r); return } run.show(); await breath(); start(s, r); if (r) { await breath(); await run.ready(false) } else await hold(game!)
+  }
   const leave = async () => { if (!hasty) { run.show(); await breath() } quit(); title(); await run.ready(false) }
-  const start = (s: Setup, r: Room | null, b: Kept | null = null, state: Snap | null = null) => {
+  const start = (s: Setup, r: Room | null, b: Kept | null = null, state: Snap | null = null, sent = 0) => {
     if (game) quit()
     open(null); G.uSightOn.value = 1
-    const g = new Game(a, view, sound, set, over, r ?? new Solo(b ? { log: b.log, steps: b.steps } : undefined, !!state), s, b, state)
+    const g = new Game(a, view, sound, set, over, r ?? new Solo(b ? { log: b.log, steps: b.steps } : undefined, !!state), s, b, state, sent)
     game = g; hud = new Hud(g, a.thumb, { help: () => { if (!r) g.paused = true; keys(goOn) }, pause: () => pause() })
     ui.append(hud.root); g.listen(cv); g.onPause = () => pause(); g.onOver = ended; hud.net = r
+    // (come back to a match the host has stopped: it stands still here too, once it has caught up)
+    if (r?.paused) { const t = setInterval(() => { if (game !== g || !r.paused) clearInterval(t); else if (r.behind < 1) { clearInterval(t); g.paused = true; redo?.() } }, 200) }
     if (!b) g.note(g.team ? 'You hold the south Temple' : 'You hold the north Temple', 27)
     Object.assign(window.SR!, { world: g.world, eye: g.eye })
   }
