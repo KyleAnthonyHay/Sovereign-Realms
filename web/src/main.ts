@@ -6,13 +6,18 @@ import { DIFFICULTY, type Difficulty, type Mode } from './core/rules.ts'
 import { Game, type Settings } from './game.ts'
 import { ANGLES, Eye, type Angle } from './input/camera.ts'
 import { Room, Solo, lastSeat, seat, serverUrl, type Lobby, type Setup, type Shared } from './net/link.ts'
+import { Hearth, canDirect } from './net/direct.ts'
+import { kindOf, unseal } from './net/invite.ts'
 import { ME } from './core/me.ts'
 import { AUTO, QUICK, RULES_AGE, drop, keep, kept as keptBattles, problem, type Kept } from './core/saves.ts'
 import { unpack, type Snap } from './net/snapshot.ts'
+import { FRAMES, Pace, type Frames } from './render/pace.ts'
 import { G } from './render/shade.ts'
 import { RUNGS, Smart } from './render/smart.ts'
 import { View, type Quality } from './render/view.ts'
 import { World } from './sim/world.ts'
+import { app, canInstall, canQuit, canSize, desktop, install, quitGame, size, sizeTo, stepSize, windowSizes } from './ui/app.ts'
+import { inviteSheet, replySheet } from './ui/direct.ts'
 import { I, asset, clock, copied, h, icon } from './ui/dom.ts'
 import { Hud } from './ui/hud.ts'
 import { Loading } from './ui/loading.ts'
@@ -30,7 +35,7 @@ const run = new Loading()
 // (the test scripts of web/.tmp play at once: they find no run, and no waiting for Enter)
 const hasty = import.meta.env.DEV && navigator.webdriver && !new URLSearchParams(location.search).has('run')
 
-const DEFAULTS: Settings = { quality: 'high', master: 1, sfx: 1, ambience: 1, music: 0.5, musicSelect: false, song: 0, edge: true, scale: 1, size: 1, gfx: 'smart', bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0, share: 1 }
+const DEFAULTS: Settings = { quality: 'high', master: 1, sfx: 1, ambience: 1, music: 0.5, musicSelect: false, song: 0, edge: true, scale: 1, size: 1, gfx: 'smart', bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0, share: 1, frames: 60 }
 new Tips(ui)
 let kept: Partial<Settings> = {}
 try { kept = JSON.parse(localStorage.getItem('sr-settings') ?? '{}') as Partial<Settings> } catch { /* a fresh start */ }
@@ -104,8 +109,13 @@ async function begin() {
     const last = battles.find((k) => !problem(k)), go = big('New game', solo, last ? '' : '.go'); go.dataset.enter = '1'
     open(veil([h('div.title', null, h('img.t', { src: asset('title.webp'), alt: 'Sovereign Realms' }), h('p.tag', null, 'RAISE A KINGDOM   ·   HOLD THE LINE'), h('div.menu.main', null,
       last ? h('div.cont', null, big('Continue', () => resume(last), '.go'), h('div', null, h('b', null, `${a.map.meta.name}, ${playedOf(last)} played`), h('small', null, dateOf(last.at)))) : null,
-      go, big('Multiplayer', () => many()), big('Load game', () => saves(false, title)), big('How to play', () => keys(title)), big('Settings', () => options(title))))], true))
+      go, big('Multiplayer', () => many()), big('Load game', () => saves(false, title)), big('How to play', () => keys(title)), big('Settings', () => options(title)),
+      canInstall() ? big('Install the game', () => void install()) : null, canQuit() ? big('Quit', () => askQuit(title)) : null))], true))
   }
+  app.onOffer = () => { if (!game && !room && sheet?.querySelector('.title')) title() }
+  /** the original's Quit: only where a page may shut its own window (ui/app.ts); `last`: what is to be said or kept before */
+  const askQuit = (back: () => void, lines = ['Until next time, sovereign.'], last: () => void = () => {}) => sure('Quit the game?', lines, 'Quit', () => byebye(last), back)
+  const byebye = (last: () => void) => { last(); setTimeout(() => quitGame(() => { if (game) quit(); open(veil([h('div.sheet.panel', null, h('h2', null, 'Farewell'), h('p', null, 'The browser does not let the game shut this window: close it yourself (Alt + F4).'), h('div.foot', null, big('Back', title, '.go')))]), title) }), 250) }
   // ------------------------------------------------------------ kept battles
   let battles: Kept[] = []
   const look = async () => { battles = await keptBattles() }
@@ -144,22 +154,41 @@ async function begin() {
   let name = ''; try { name = localStorage.getItem('sr-name') ?? '' } catch { /* none kept */ }
   const many = (why = '', code = '') => {
     const field = (v: string, ph: string, n: number) => h('input.field', { value: v, placeholder: ph, maxLength: n, spellcheck: false }) as HTMLInputElement
-    const last = lastSeat(), who = field(name, 'Your name', 18), at = field(code || last?.code || '', 'Code', 6); at.classList.add('code')
+    const last = lastSeat(), who = field(name, 'Your name', 18), at = field(code || (last?.direct ? '' : last?.code) || '', 'Code', 12000); at.classList.add('code')
     const keep = () => { name = who.value.trim() || 'Player'; try { localStorage.setItem('sr-name', name) } catch { /* fine */ } return name }
     const bad = h('p.bad', { hidden: !why }, why ?? '')
-    const join = () => { const c = at.value.trim().toUpperCase(); if (c.length === 6) enter(new Room(serverUrl(), { t: 'join', name: keep(), code: c, ...(last?.code === c ? { key: last.key } : {}) })); else { bad.textContent = 'A match code is 6 letters and digits, like K7QM2X'; bad.hidden = false; at.focus() } }
-    const go = big('Join', join), say = () => { go.textContent = last && at.value.trim().toUpperCase() === last.code ? 'Rejoin' : 'Join' }; say(); at.addEventListener('input', say)
+    const join = () => { const c = at.value.trim().toUpperCase(); if (kindOf(c)) reply(c, keep()); else if (c.length === 6) enter(new Room(serverUrl(), { t: 'join', name: keep(), code: c, ...(last?.code === c ? { key: last.key } : {}) })); else { bad.textContent = 'A match code is 6 letters and digits, like K7QM2X; an invite begins with SRINVITE'; bad.hidden = false; at.focus() } }
+    const go = big('Join', join), say = () => { go.textContent = last && at.value.trim().toUpperCase() === last.code ? 'Rejoin' : 'Join' }; say(); at.addEventListener('input', () => { say(); if (kindOf(at.value) === 'invite') join() })
     at.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.stopPropagation(); join() } })
-    open(veil([h('div.sheet.panel', null, h('h2', null, 'Multiplayer'), bad, h('div.lab', null, 'Name'), who, h('div.lab', null, 'Join a match: its code'), h('div.row', null, at, go), last ? h('p.kept1', null, 'You left a match under way: REJOIN takes you back to your side') : null, h('div.lab', null, 'Or host one and share its code: map, sides, mode and fog are chosen in the room'), h('div.foot', { style: 'margin-top:0' }, big('Back', title), big('Host a match', () => enter(new Room(serverUrl(), { t: 'make', name: keep() })), '.go')))]), title)
+    const online = big('Host a match', () => enter(new Room(serverUrl(), { t: 'make', name: keep() })), '.go'); online.dataset.enter = '1'
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Multiplayer'), bad, h('div.lab', null, 'Name'), who, h('div.lab', null, canDirect() ? 'Join a match: its code, or an invite you were sent' : 'Join a match: its code'), h('div.row', null, at, go), last ? h('p.kept1', null, last.direct ? 'You left a match under way: ask its host for a new invite, and it takes you back to your side' : 'You left a match under way: REJOIN takes you back to your side') : null, h('div.lab', null, 'Or host one and share its code: map, sides, mode and fog are chosen in the room'), h('div.foot', { style: 'margin-top:0' }, online, canDirect() ? big('Host on this network', () => direct(keep()), '.go') : null),
+      canDirect() ? h('div.hintline', null, 'On this network: your own game is the host, with no server in between, and friends are joined by an invite you send them.') : null, h('div.foot', { style: 'margin-top:14px' }, big('Back', title)))]), title)
   }
+  // ---- without the server: this page keeps the room (src/net/direct.ts)
+  let hearth: Hearth | null = null, inviting = false
+  const direct = (n: string) => { const own = hearth = new Hearth(() => sound.music.songs.map((x) => x.s)); inviting = false; enter(new Room(() => own.own(), { t: 'make', name: n })) }
+  const invite = (back: () => void) => {
+    const r = room, own = hearth; if (!r || !own) return
+    const here = location.origin + location.pathname, end = () => { inviting = false; back() }; inviting = true
+    open(veil([inviteSheet({ hearth: own, code: r.code, name: name || 'Player', link: /^(localhost|127\.|\[::1\])/.test(location.host) ? '' : here, back: end, done: end, click })]), () => { sheet?.querySelector<HTMLButtonElement>('.foot .big')?.click() })
+  }
+  /** an invite has come: the reply to it, and in */
+  const reply = (text: string, n: string) => {
+    const last = lastSeat()
+    open(veil([replySheet({ invite: text, name: n, back: (why) => many(why), open: (line, c) => enter(new Room(() => line, { t: 'join', name: n, code: c, ...(last?.code === c ? { key: last.key } : {}) })), click })]), () => { sheet?.querySelector<HTMLButtonElement>('.foot .big')?.click() })
+  }
+  /** opened by a link with an invite in it: his name first, if he never gave one */
+  const invited = (text: string) => { if (name) { reply(text, name); return } void unseal('invite', text).then((i) => { const who = h('input.field', { placeholder: 'Your name', maxLength: 18, spellcheck: false }) as HTMLInputElement; open(veil([h('div.sheet.panel', null, h('h2', null, 'Join a friend'), h('p.soft', null, `${i.n || 'The host'} has invited you to a match.`), h('div.lab', null, 'Name'), who, h('div.foot', null, big('Back', title), big('Join', () => { name = who.value.trim() || 'Player'; note('sr-name', name); reply(text, name) }, '.go')))]), title); who.focus() }, (e: Error) => many(e.message)) }
+  addEventListener('beforeunload', (e) => { if (room?.way === 'host' && game && game.world.over < 0) e.preventDefault() })
   const enter = (r: Room) => {
     room = r
     r.onLobby = lobby; r.onStart = (s, state) => void launch(s, r, state); r.onFetch = () => game?.link === r ? game.shared : null; r.onSong = (song, ago) => sound.music.net({ song, ago })
     // (after the end one may go on watching; else the match is over for him too)
     r.onGone = (why) => { room = null; if (game && game.world.over >= 0) game.note(why, 26); else if (game) { game.note(why, 31, true); game.paused = true; setTimeout(() => { quit(); many(why) }, 2500) } else many(why) }
     r.onNote = (t, bad) => game?.note(t, bad ? 31 : 27, bad)
+    r.onAway = () => { if (r.way === 'host' && sheet?.querySelector('.pm') && redo) redo() }
     r.onPause = (on) => { if (!game) return; game.paused = on; if (redo) redo() }
-    open(veil([h('div.sheet.panel', null, h('p', null, 'Reaching the server'))]))
+    open(veil([h('div.sheet.panel', null, h('p', null, r.way === 'server' ? 'Reaching the server' : 'Reaching the host'))]))
   }
   /** Standard, Dev Blank, Dev Max: a click goes on to the next */
   const modes = (m: Mode, boss: boolean) => {
@@ -167,16 +196,16 @@ async function begin() {
     return h('div', null, h('button.wide' + (m === 'normal' ? '' : '.on'), { style: 'margin-top:0', disabled: !boss, onclick: () => { sound.play('click', 0.5); room?.tell({ t: 'mode', mode: all[(all.indexOf(m) + 1) % 3] }) } }, name[m]), h('div.hintline', null, boss || m !== 'normal' ? about[m] : 'Regular match.'))
   }
   const lobby = (l: Lobby) => {
-    if (game) return
-    const me = l.players.find((p) => p.id === l.you)!, boss = me.host, here = /^(localhost|127\.|\[::1\])/.test(location.host) && import.meta.env.PROD && l.near ? l.near + '/' : location.origin + location.pathname, link = `${here}#${l.code}`
+    if (game || inviting) return
+    const by = room?.way ?? 'server', me = l.players.find((p) => p.id === l.you)!, boss = me.host, here = /^(localhost|127\.|\[::1\])/.test(location.host) && import.meta.env.PROD && l.near ? l.near + '/' : location.origin + location.pathname, link = `${here}#${l.code}`
     const side = (s: 0 | 1, t: string) => { const ps = l.players.filter((p) => p.side === s); return h('button.side' + (me.side === s ? '.on' : ''), { onclick: () => room?.tell({ t: 'side', side: s }) }, h('b', null, t), ...(ps.length ? ps.map((p) => h('div' + (p.here ? '' : '.soft'), null, p.name + (p.host ? ' (host)' : '') + (p === me && !p.host ? ' (you)' : ''))) : [h('div.soft', null, `${DIFFICULTY[l.difficulty]} commander`)])) }
     const copy = big('Copy link', () => { void copied(link).then((ok) => { copy.textContent = ok ? 'Copied' : 'Not copied'; if (!ok) prompt('The link to this match', link) }) })
     const alone = l.players.every((p) => p.side === me.side)
     const drawn = l.random ?? true
     const mySide = boss ? seg([['r', 'Random'], [0, 'North'], [1, 'South']] as const, drawn ? 'r' : me.side, (v) => { if (v === 'r') room?.tell({ t: 'random', on: true }); else { room?.tell({ t: 'random', on: false }); room?.tell({ t: 'side', side: v, all: true }) } }) : null
     const out = () => { room?.leave(); room = null; title() }
-    open(veil([h('div.sheet.panel', null, h('h2', null, 'Match code ', h('span.codeb', null, l.code)), h('div.row', { style: 'align-items:center;margin-bottom:14px' }, h('p.soft', { style: 'flex:1' }, 'Friends join with this code or the link. Players on one side share a realm; an empty side is led by the commander.'), copy),
-      here === location.origin + location.pathname ? null : h('p.kept1', null, `In the same network they open ${here}`),
+    open(veil([h('div.sheet.panel', null, by === 'server' ? h('h2', null, 'Match code ', h('span.codeb', null, l.code)) : h('h2', null, 'Direct match'), h('div.row', { style: 'align-items:center;margin-bottom:14px' }, h('p.soft', { style: 'flex:1' }, (by === 'server' ? 'Friends join with this code or the link.' : boss ? 'Your game is the host: friends join by an invite from you.' : `You are joined straight to ${l.players.find((p) => p.host)?.name ?? 'the host'}'s game.`) + ' Players on one side share a realm; an empty side is led by the commander.'), by === 'server' ? copy : boss ? big('Invite a friend', () => invite(() => { if (room?.lobby) lobby(room.lobby) }), '.go') : null),
+      by !== 'server' || here === location.origin + location.pathname ? null : h('p.kept1', null, `In the same network they open ${here}`),
       mySide ? h('div.lab', null, 'Your side') : null, mySide, h('div.sides', { style: 'margin-top:10px' }, side(0, drawn ? 'First side' : 'North Temple'), side(1, drawn ? 'Second side' : 'South Temple')), drawn ? h('div.hintline', null, 'Which side gets the north is drawn by lot when it begins.') : null,
       h('div.lab', null, 'Match'), modes(l.mode ?? 'normal', boss), h('div.lab', null, 'Fog of war'), boss ? seg(ON, l.fog ?? true, (v) => room?.tell({ t: 'mode', fog: v })) : h('div.wide', { style: 'margin-top:0;opacity:.7' }, `${l.fog ?? true ? 'On' : 'Off'}  (the host decides)`),
       alone ? h('div.lab', null, 'Enemy commander') : null, alone ? seg(DIFFICULTY.map((n, i) => [i as Difficulty, n] as const), l.difficulty, (v) => room?.tell({ t: 'level', difficulty: v }), !boss) : null,
@@ -204,18 +233,21 @@ async function begin() {
     const now = h('span'), says = () => { now.textContent = set.gfx === 'smart' ? `now ${smart.summary}` : ''; drawRes() }, res = h('div')
     // (a page cannot set the monitor's own mode: the picture is drawn with fewer points, the panels stay sharp)
     const drawRes = () => { const s = set.gfx === 'smart', i = Math.max(0, SHARES.indexOf(set.share)), step = (d: number) => h('button', { disabled: s || !SHARES[i + d], style: 'flex:0 0 38px', 'aria-label': d < 0 ? 'Smaller' : 'Larger', onclick: () => { set.share = SHARES[i + d]; graphics(); save(); click(); drawRes() } }, d < 0 ? '<' : '>'); res.replaceChildren(h('div.seg', { title: 'How many points the picture is drawn with. The panels stay sharp.' }, step(-1), h('button', { disabled: true }, `${cv.width} x ${cv.height}${s ? '  (Smart)' : ''}`), step(1))) }
-    says(); smart.told = () => { if (now.isConnected) says() }
+    // (the window's own size, where it has no tabs: the original's steps; elsewhere the player drags its edge)
+    const drawSize = () => { const [w, ht] = size(), step = (d: number) => h('button', { style: 'flex:0 0 38px', 'aria-label': d < 0 ? 'Smaller' : 'Larger', onclick: () => { click(); sizeTo(stepSize(windowSizes(...desktop()), size(), d)) } }, d < 0 ? '<' : '>'); win.replaceChildren(...(canSize() ? [h('div.lab', null, 'Window size'), h('div.seg', null, step(-1), h('button', { disabled: true }, `${w} x ${ht}`), step(1))] : [])) }
+    const win = h('div'), sized = () => { if (win.isConnected) { drawSize(); drawRes() } else removeEventListener('resize', sized) }; addEventListener('resize', sized)
+    says(); drawSize(); smart.told = () => { if (now.isConnected) says() }
     const head = (t: string) => h('h4.sec', null, t), mode = h('div')
     const drawMode = () => mode.replaceChildren(seg([[false, 'Window'], [true, 'Full screen']] as const, isFull(), (v) => { void full(v) }, !canFull())); drawMode(); const heard = () => { if (mode.isConnected) drawMode(); else document.removeEventListener('fullscreenchange', heard) }; document.addEventListener('fullscreenchange', heard)
     open(veil([h('div.duo', null, h('div.sheet.panel.opts', null, h('div.oh', null, h('h2', null, 'Settings'), tabs(0, back)), h('div.ocols', null,
-      h('div', null, head('SOUND'), ...snd.rows, head('GRAPHICS'), h('div.lab', { style: 'display:flex;justify-content:space-between' }, 'Graphics', now), seg([['smart', 'Smart'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] as const, set.gfx, (v: Settings['gfx']) => { set.gfx = v; graphics(); save(); says() }), h('div.lab', null, 'Display mode'), mode, h('div.hintline', null, keepsKeys() ? 'In full screen Ctrl + 1 to 6, Ctrl + W and Esc belong to the game (hold Esc to come back).' : 'This browser keeps Ctrl + 1 to 6 for itself: Shift or Alt + 1 to 6 do the same.'), h('div.lab', null, 'Resolution'), res, ...slide('size', 'Interface scale', 0.8, 1.4)),
+      h('div', null, head('SOUND'), ...snd.rows, head('GRAPHICS'), h('div.lab', { style: 'display:flex;justify-content:space-between' }, 'Graphics', now), seg([['smart', 'Smart'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] as const, set.gfx, (v: Settings['gfx']) => { set.gfx = v; graphics(); save(); says() }), h('div.lab', null, 'Display mode'), mode, h('div.hintline', null, keepsKeys() ? 'In full screen Ctrl + 1 to 6, Ctrl + W and Esc belong to the game (hold Esc to come back).' : 'This browser keeps Ctrl + 1 to 6 for itself: Shift or Alt + 1 to 6 do the same.'), win, h('div.lab', null, 'Resolution'), res, h('div.lab', null, 'Frames a second, at most'), seg(FRAMES.map((n) => [n, n ? String(n) : 'The screen\'s'] as const), (FRAMES as readonly number[]).includes(set.frames) ? set.frames as Frames : 60, (v) => { set.frames = v; save() }), ...slide('size', 'Interface scale', 0.8, 1.4)),
       h('div', null, head('GAMEPLAY'), ...devRow(), ...fogRow(), ...yes('night', 'Day and night'), ...yes('bars', 'Health bars on every hurt troop'), head('CAMERA'), h('div.lab', null, 'Camera angle   (V)'), seg(ANGLES.map((t, i) => [i as Angle, t] as const), set.angle, (v) => { set.angle = v; save() }), ...slide('look', 'Mouse sensitivity   (L)', 0.1, 2), h('div.lab', null, 'Invert look   (I)'), seg(INVERT.map((t, i) => [i, t] as const), set.invert, (v) => { set.invert = v; save() }), h('div.lab', null, 'First-person view'), seg([['wide', 'Wide'], ['medium', 'Medium']] as const, set.lens, (v) => { set.lens = v; save() }), ...yes('edge', 'Move the view at the screen\'s edge'))),
       h('div.foot', null, big('Done', back, '.go'))), snd.panel)]), back)
   }
   const keys = (back: () => void) => {
     const L = (t: string, ...rows: [string, string][]) => [h('h4', null, t), ...rows.map(([k, v]) => h('div', null, v, h('kbd', null, k)))]
     open(veil([h('div.sheet.panel', { style: 'width:min(1500px,96cqw);overflow:auto' }, h('h2', null, game ? 'Controls' : 'How to play'), h('div.keys', null,
-      ...L('The view', ['WASD / arrows', 'Move'], ['Wheel', 'Nearer, farther; past the end: into a hero and out'], ['Q  E / right or middle drag', 'Turn'], ['R', 'North up'], ['V', 'First person (no troops chosen)'], ['H', 'The map, large (H or Esc shuts it)'], ['Little map', 'Click or drag: look there; right-click: send the chosen'], ['N', 'Postcard'], ['Space', 'To the chosen'], ['.', 'Next free Builder'], [',', 'Last alert'], ['C', 'Temple'], ['F6', 'Hide the panels'], ['F10', 'DEV tools'], ['F7', 'DEV: play the enemy, or both'], ['F8', 'DEV: unstick the chosen']),
+      ...L('The view', ['WASD / arrows', 'Move'], ['Wheel', 'Nearer, farther; past the end: into a hero and out'], ['Q  E / right or middle drag', 'Turn'], ['Trackpad: Shift + two fingers', 'Turn (Safari: twist them)'], ['R', 'North up'], ['V', 'First person (no troops chosen)'], ['H', 'The map, large (H or Esc shuts it)'], ['Little map', 'Click or drag: look there; right-click: send the chosen'], ['N', 'Postcard'], ['Space', 'To the chosen'], ['.', 'Next free Builder'], [',', 'Last alert'], ['C', 'Temple'], ['F6', 'Hide the panels'], ['F10', 'DEV tools'], ['F7', 'DEV: play the enemy, or both'], ['F8', 'DEV: unstick the chosen']),
       ...L('Troops', ['Click / drag', 'Choose; a foe: attack him'], ['Enter / double-click', 'Take control of him'], ['Alt + click', 'All of a kind in view'], ['Heroes, Builders, Spy (top bar)', 'Their list: click to go to one, twice to play it'], ['Alt, held', 'A button\'s card at once'], ['Shift + click', 'Add, take out'], ['Right-click', 'Go, attack, mend, claim, ride, follow'], ['Right-drag', 'Go and face that way'], ['Alt + right-click', 'At a walk'], ['Shift', 'After the last order'], ['Ctrl + right-click', 'Shoot at the ground'], ['A', 'Attack-move'], ['S', 'Stop'], ['P, points, Enter', 'Patrol, there and back'], ['V, click', 'Guard'], ['F', 'Next formation'], ['M', 'March together'], ['G', 'Next stance (its button: all, and Retreat)'], ['O', 'Spy: roam'], ['Z', 'Dismount, or find the Lion'], ['K', 'Dismiss'], ['Shift / Alt + 1 to 6', 'Join a platoon (Ctrl too, in full screen)'], ['Alt + click its row', 'Guard a platoon'], ['Del', 'Disband it'], ['1 to 6', 'Choose it and go there'], ['Ctrl + A', 'Whole army']),
       ...L('The realm', ['B, then 1 to 4', 'Build'], ['T', 'Turn a building, placed or standing'], ['Ctrl + click', 'Placing: plan it for free'], ['Right-click', 'A plan: away with it'], ['Right-click', 'Builders: fell a tree, clear a rock'], ['X', 'Builders: mend what is hurt'], ['Delete, twice', 'Pull a building down'], ['U', 'Raise the chosen building'], ['Shift / Alt + 1 to 6', 'A yard: its recruits join'], ['Right-click', 'A yard: rally point. A catapult tower: aim']),
       ...L('Play one yourself', ['Tab / Enter / double-click', 'In and out'], ['J', 'The other hero'], ['V', 'First person'], ['WASD, Shift', 'Walk, run (or press the way twice)'], ['Space', 'Jump'], ['Click', 'Strike: three cuts, one after the other'], ['Hold right', 'Bow: draw, let go to shoot'], ['Click, drawing', 'Bow: hold it drawn, again: let down'], ['Hold left', 'Spy: spyglass'], ['Space twice', 'Spy: up a tree'], ['F', 'Draw or sheathe the sword'], ['Wheel / hold middle', 'Zoom'], ['Right-click', 'The Temple\'s doors, and its altar'], ['C', 'Follow me'], ['Alt', 'The pointer, for the panels'], ['Right-click', 'At the altar: pray']),
@@ -226,7 +258,7 @@ async function begin() {
   let quits: () => void = () => {}
   /** the letters of the pause menu (and of its settings), Enter for the button that goes on, Esc one step back; F5 keeps the battle, F9 goes back to it */
   const menuKey = (e: KeyboardEvent) => {
-    const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range', c = e.code
+    const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement && e.target.type !== 'range', c = e.code
     // (the stats screen, the enlarged map and a save's question have keys of their own)
     if (run.up || document.querySelector('.cdx, .mapv, .asks')) return
     const eat = () => { e.preventDefault(); e.stopImmediatePropagation() }
@@ -248,6 +280,8 @@ async function begin() {
     else if (c === 'KeyX') { eat(); quits(); return } else return
     eat(); sound.play('click', 0.5); save(); again()
   }
+  // (F11 as the original's: through the page, for the browser's own full screen does not hand over the keys)
+  addEventListener('keydown', (e) => { if (!e.repeat && canFull() && (e.code === 'F11' || e.altKey && e.code === 'Enter')) { e.preventDefault(); e.stopImmediatePropagation(); void full(!isFull()) } }, true)
   addEventListener('keydown', menuKey, true)
   const musicLine = () => `Music ${set.music <= 0 ? 'off' : Math.round(set.music * 100) + ' %'}   ·   U changes it`
   /** all menus shut: a battle alone runs on (between players it never stood still, unless the host stopped it) */
@@ -263,16 +297,18 @@ async function begin() {
     const settings = big('Settings', () => { const o = () => { options(back); redo = o }; o() }), ctl = big('Controls', () => keys(back))
     if (room) {
       const r = room, host = boss(), stopped = g.paused, all = g.setup.players.length > 2 ? 'all players' : 'both players'
-      const leave1 = () => { if (host && !over) sure('Are you sure?', [], 'Leave', () => { r.leave(); room = null; void leave() }, back, `Leaving will end the match for ${all}.`); else if (!over) sure('Leave the match?', ['Your side is kept.', 'REJOIN with the same code takes you back to it.'], 'Leave', () => { r.leave(true); room = null; void leave().then(() => many()) }, back); else { r.leave(); room = null; void leave() } }
+      const leave1 = () => { if (host && !over) sure('Are you sure?', [], 'Leave', () => { r.leave(); room = null; void leave() }, back, `Leaving will end the match for ${all}.`); else if (!over) sure('Leave the match?', ['Your side is kept.', r.way === 'server' ? 'REJOIN with the same code takes you back to it.' : 'A new invite from the host takes you back to it.'], 'Leave', () => { r.leave(true); room = null; void leave().then(() => many()) }, back); else { r.leave(); room = null; void leave() } }
+      const quit1 = () => { if (host && !over) sure('Are you sure?', [], 'Leave', () => byebye(() => r.leave()), back, `Leaving will end the match for ${all}.`); else askQuit(back, over ? ['The match is over.'] : r.way === 'server' ? ['Your side is kept.', 'REJOIN with the same code takes you back to it.'] : ['Your side is kept.', 'A new invite from the host takes you back to it.'], () => r.leave(!over)) }
       open(veil([h('div.sheet.panel.pm', null, h('h2', null, !stopped ? 'Menu' : host ? 'Paused' : 'Host paused the game'), h('p.strip', null, !stopped ? 'The match goes on while this menu is up' : host ? `The match is paused for ${all}` : 'The match goes on when the host resumes it'),
-        h('div.menu', null, big(stopped ? 'Close menu' : 'Resume', goOn, '.go'), host && !over ? big(stopped ? 'Resume the match' : 'Pause the match', () => r.tell({ t: 'pause', on: !stopped })) : null, ctl, settings, over ? null : big('Give up', () => sure('Give up?', ['The other side wins.'], 'Give up', () => { if (g.paused && host) r.tell({ t: 'pause', on: false }); goOn(); g.do({ c: 'yield' }) }, back)), big('Leave the match', leave1)),
-        h('div.mcode', null, h('small', null, 'MATCH CODE'), h('b', null, r.code)), letters, h('p.pfoot', null, `${map}  ·  multiplayer (${host ? 'host' : 'joined'})  ·  ${clock(g.world.time)}`))]), goOn)
-      quits = leave1
+        h('div.menu', null, big(stopped ? 'Close menu' : 'Resume', goOn, '.go'), host && !over ? big(stopped ? 'Resume the match' : 'Pause the match', () => r.tell({ t: 'pause', on: !stopped })) : null, ctl, settings, r.way === 'host' && r.away.size && !over ? big('Invite back', () => invite(back)) : null, over ? null : big('Give up', () => sure('Give up?', ['The other side wins.'], 'Give up', () => { if (g.paused && host) r.tell({ t: 'pause', on: false }); goOn(); g.do({ c: 'yield' }) }, back)), big('Leave the match', leave1), canQuit() ? big('Quit game', quit1) : null),
+        r.way === 'server' ? h('div.mcode', null, h('small', null, 'MATCH CODE'), h('b', null, r.code)) : null, letters, h('p.pfoot', null, `${map}  ·  multiplayer (${host ? 'host' : 'joined'})  ·  ${clock(g.world.time)}`))]), goOn)
+      quits = canQuit() ? quit1 : leave1
     } else {
       const out = () => { if (over) void leave(); else sure('Quit to the main menu?', ['What is not saved will be lost.'], 'Quit', () => void leave(), back) }
-      open(veil([h('div.sheet.panel.pm', null, h('h2', null, 'Paused'), h('div.menu', null, big('Resume', goOn, '.go'), off('Save game', () => saves(true, back), !g.keeps), big('Load game', () => saves(false, back)), big('Restart', () => sure('Restart the match?', ['The battle starts over.'], 'Restart', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, back)), big('New game', () => solo2(back)), ctl, settings, big('Quit to main menu', out)),
+      const quit1 = () => askQuit(back, [over ? 'The match is over.' : 'What is not saved will be lost.'], () => void put(AUTO, true))
+      open(veil([h('div.sheet.panel.pm', null, h('h2', null, 'Paused'), h('div.menu', null, big('Resume', goOn, '.go'), off('Save game', () => saves(true, back), !g.keeps), big('Load game', () => saves(false, back)), big('Restart', () => sure('Restart the match?', ['The battle starts over.'], 'Restart', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, back)), big('New game', () => solo2(back)), ctl, settings, big('Quit to main menu', out), canQuit() ? big('Quit game', quit1) : null),
         letters, h('p.pfoot', null, `${map}  ·  ${DIFFICULTY[g.setup.difficulty]}  ·  ${clock(g.world.time)}`), h('p.pfoot.hint2', null, h('kbd', null, 'Enter'), 'Resume', h('kbd', null, 'F5'), 'Save', h('kbd', null, 'F9'), 'Load'))]), goOn)
-      quits = out
+      quits = canQuit() ? quit1 : out
     }
     redo = back
   }
@@ -328,7 +364,11 @@ async function begin() {
   Object.assign(window, { SR: { G, view, gl, models: a.models, sound, set, start, world: still, eye: idle, get game() { return game } } })
   rest()
   let last = performance.now()
-  gl.setAnimationLoop(() => {
+  const pace = new Pace()
+  gl.setAnimationLoop((t: number) => {
+    // (the loading screen's work and the test scripts are not held back)
+    const cap = hasty || run.up || tick < 20 ? 0 : Pace.cap(set.frames, !!sheet || !game, document.hasFocus(), !!room); smart.most = set.frames
+    if (!pace.take(t, cap)) return
     const now = performance.now(), rawMs = now - last, dt = Math.min(0.1, rawMs / 1000); last = now
     if (contextLost || document.hidden) return
     gl.info.reset()
@@ -339,8 +379,12 @@ async function begin() {
   })
   const back = seat(), code = location.hash          // (the title takes it off the address)
   await look(); title()
-  if (back) enter(new Room(serverUrl(), { t: 'again', ...back }))
+  if (back?.direct) many('The line to the host is gone: ask for a new invite, and you are back at your side')
+  else if (back) enter(new Room(serverUrl(), { t: 'again', ...back }))
+  else if (kindOf(code) === 'invite') invited(code)
   else if (/^#[A-Z0-9]{6}$/i.test(code)) many('', code.slice(1).toUpperCase())
+  // (a link opened in this very tab, the game already here)
+  addEventListener('hashchange', () => { const c = location.hash; if (game || room) return; if (kindOf(c) === 'invite') { history.replaceState(null, '', location.pathname + location.search); invited(c) } else if (/^#[A-Z0-9]{6}$/i.test(c)) many('', c.slice(1).toUpperCase()) })
 }
 declare global { interface Window { SR?: Record<string, unknown> } }
 begin().catch((e: unknown) => { console.error(e); run.hide(); loading.replaceChildren(h('p', null, 'The game could not be loaded. Check your connection and reload the page.')) })
