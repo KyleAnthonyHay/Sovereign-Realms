@@ -364,7 +364,10 @@ export class World {
     for (let i = 0; i < 4; i++) { const u = i & 1 ? p.hw : -p.hw, v = i & 2 ? p.hd : -p.hd; if (Math.abs(p.x + u * c - v * s) > L || Math.abs(p.y + u * s + v * c) > L) return 'Too near the edge of the map' }
     for (const b of this.buildings) if (b !== o.self && b.kind !== 'mine') { const q = this.half(b); if (meet(p.x, p.y, p.hw + RULES.gap, p.hd + RULES.gap, c, s, b.cx, b.cy, q.hw, q.hd, cos(b.yaw), sin(b.yaw))) return `Too close to the ${b.name}` }
     for (const u of this.units) if (!u.dead && u.team !== team && !u.rider) { const dx = u.x - p.x, dy = u.y - p.y; if (Math.abs(dx * c + dy * s) <= p.hw + 1 && Math.abs(-dx * s + dy * c) <= p.hd + 1) return 'Enemy troops stand there' }
-    if (n.near(p.x + s * (p.hd + 1.6), p.y - c * (p.hd + 1.6), this.lands[team], 3) < 0) return 'Its gate would open onto ground nobody can walk to'
+    // (at the gate's own height: the ground under the brink before it is no way out for the recruits in its yard)
+    let gate = false
+    for (let d = 0.6; d <= 4.6 && !gate; d++) for (let e = -3; e <= 3 && !gate; e++) { const X = p.x + c * e + s * (p.hd + d), Y = p.y + s * e - c * (p.hd + d), k = n.cell(X, Y); gate = n.free(k) && n.region[k] === this.lands[team] && Math.abs(this.map.stand(X, Y) - base) <= 1.5 }
+    if (!gate) return 'Its gate would open onto ground nobody can walk to'
     // (a mine lies in its rock with no plot of its own here: the ground before its mouth is kept clear instead)
     for (const m of this.map.meta.mines) { const f = this.mineFront(m); if (hyp(f.x - p.x, f.y - p.y) < 7 + Math.max(p.hw, p.hd) * 0.8) return 'Keep the mine\'s mouth clear' }
     return null

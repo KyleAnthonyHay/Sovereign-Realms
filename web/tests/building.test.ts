@@ -197,3 +197,16 @@ test('a recruit with nowhere to go waits on open ground by the door, on its own 
   assert.ok(w.map.stand(b.hx, b.hy - 5) < b.z - 8)
   for (let i = 0; i < 6; i++) { const u = w.spawn('catapult', 0, b.hx, b.hy); w.works.muster(b, u); const o = u.order as { x: number; y: number }; assert.ok(Math.abs(w.map.stand(o.x, o.y) - b.z) < 4 && Math.hypot(o.x - b.hx, o.y - b.hy) < 30, `near and level (${o.x.toFixed(0)}, ${o.y.toFixed(0)})`); assert.ok(w.gapTo(b, o.x, o.y) > 0 && w.gapTo(farm, o.x, o.y) > 0) }
 })
+
+test('no house of the Test World is shut in: from every gate one can walk to the Temple', () => {
+  const w = new World(loadMap(), { seed: 5, mode: 'max', heroes: [true, false] }), n = w.nav
+  for (const t of [0, 1]) {
+    const c = w.realms[t].castle!, seen = new Set([n.near(c.hx, c.hy, w.lands[t])]), z = (k: number) => w.map.stand(n.cx(k), n.cy(k))
+    for (const k of seen) for (const d of [1, -1, n.n, -n.n]) if (n.free(k + d) && Math.abs(z(k + d) - z(k)) < 1.1) seen.add(k + d)
+    for (const b of w.buildings) if (b.team === t && b.kind !== 'mine') {
+      let out = false
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const k = n.cell(b.hx + i, b.hy + j); out ||= seen.has(k) && Math.abs(z(k) - b.z) < 1.5 }
+      assert.ok(out, `${b.kind} at ${b.x}, ${b.y}`)
+    }
+  }
+})
