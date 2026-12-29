@@ -162,7 +162,8 @@ export class Terrain {
       want.sort((a, b) => a.d - b.d)
       for (let i = 0; i < want.length && left > 0; i++, left--) {
         const c = want[i].c
-        c.lod[0] = this.build(c.x, c.z, 0.5)
+        // (shown at once: else the letting go below takes this very one, and it is built anew every frame)
+        c.lod[0] = this.build(c.x, c.z, 0.5); c.now = 0; c.mesh.geometry = c.lod[0]
         fineCount++
       }
     }
