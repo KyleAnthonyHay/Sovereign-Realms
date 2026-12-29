@@ -69,7 +69,10 @@ export interface Fig {
   /** the cloak: how far out, and its waves */
   /** each panel's hinge as it was, its way and how that changes, its pitch, roll and yaw and how fast they go (14 a panel); the clock of its
    *  ripples; how far back the legs reach; the way he faced; the hair: two angles and their rates a lock, and the way the head faced */
-  shot: number; shotDraw: number; arrow: boolean; cape: Float32Array; capeT: number; back: number; cyaw: number; hair: Float32Array; hyaw: number
+  shot: number; shotDraw: number; arrow: boolean; cape: Float32Array;
+  /** the shot as shown: how far the bow is up and the hand on the arrow (0..1), degrees it is raised; a blow with the bow: seconds into it (-1: none) of so many */
+  aimW: number; handW: number; pitch: number; bash: number; bashT: number
+  capeT: number; back: number; cyaw: number; hair: Float32Array; hyaw: number
   /** the Spy: his glass, the seconds he stands about, his hood */
   raise: number; still: number; hood: number[]; ax: number; pv: number; yaw: number
   wrist: Q; row: number; fresh: boolean
@@ -78,7 +81,7 @@ export interface Fig {
   /** where the blade is, in his own frame (metres): its middle and its tip; whether it leaves a trail */
   mid: V; tip: V; trail: boolean
 }
-const fig = (row: number): Fig => ({ phase: 0, gait: 0, idle: 0, air: 0, rise: 0, crouch: 0, cv: 0, left: false, fell: 0, falling: false, guard: 0, hold: 0, speed: 0, acc: 0, loop: 0, kind: 2, swing: -1, was: -1, shot: -1, shotDraw: 0.34, arrow: false, shown: new Float32Array(N), carry: new Float32Array(N), carried: false, cape: new Float32Array(5 * 4 * 14), capeT: 0, back: -20, cyaw: 0, hair: new Float32Array(16), hyaw: 0, raise: 0, still: 0, hood: [0, 0, 0, 0, 0, 0], ax: 0, pv: 0, yaw: 0, wrist: new THREE.Quaternion(), row, fresh: true, plant: 0, landed: 0, skid: false, down: 3, mid: new THREE.Vector3(), tip: new THREE.Vector3(), trail: false })
+const fig = (row: number): Fig => ({ phase: 0, gait: 0, idle: 0, air: 0, rise: 0, crouch: 0, cv: 0, left: false, fell: 0, falling: false, guard: 0, hold: 0, speed: 0, acc: 0, loop: 0, kind: 2, swing: -1, was: -1, shot: -1, shotDraw: 0.34, aimW: 0, handW: 0, pitch: 0, bash: -1, bashT: 0.42, arrow: false, shown: new Float32Array(N), carry: new Float32Array(N), carried: false, cape: new Float32Array(5 * 4 * 14), capeT: 0, back: -20, cyaw: 0, hair: new Float32Array(16), hyaw: 0, raise: 0, still: 0, hood: [0, 0, 0, 0, 0, 0], ax: 0, pv: 0, yaw: 0, wrist: new THREE.Quaternion(), row, fresh: true, plant: 0, landed: 0, skid: false, down: 3, mid: new THREE.Vector3(), tip: new THREE.Vector3(), trail: false })
 
 /** the way the blade and the glass point as modelled (ahead, right, up) */
 const BLADE = at(0.841, 0, 0.541).normalize(), GLASS = at(0.83867, -0.05693, 0.54166).normalize()
@@ -103,8 +106,13 @@ export class Rig {
   private cols: number[][] = []
   private elbow: [number, number]; private thigh: number; private shin: number; private hip: number
   private bow: { side: number; arm: number; fore: number; frame: Q; along: V; back: V; mid: V; draw: number; drawFore: number; grip: V } | null = null
+  /** each kind's own bow (VLTroop.cpp BeginPlay): seconds to the quiver and as long again to the string; where the quiver's mouth is and how far up it the
+   *  hand takes hold (m); how the bow is carried: the arm out and forward (degrees), how much of the gait's swing it takes; the string back in three stages */
+  readonly reach: number; private quiver = QUIVER; private mouth = 0.29; private carryOut = 8; private carryPitch = 26; private carrySwing = 0.3; private staged = false
   private pull = [1, 1]; private pullD = [new THREE.Vector3(), new THREE.Vector3()]; private name: string
   private figQ = new THREE.Quaternion()
+  /** each bone's size this picture (the bowmen's sleeves: VLArcherCombat.cpp Soften); whether any is not 1; the sleeves that are eased */
+  private sc: Float32Array; private scaled = false; private sleeves = false
   /** each panel of the cloak: how long it is and how far it hangs away from him as modelled (cm, degrees); the locks of hair */
   private panel: { len: number; slope: number }[][] = []; private hairs: number[] = []
   readonly sword: boolean; readonly spy: boolean
@@ -116,6 +124,7 @@ export class Rig {
     bones.forEach((b, i) => (this.id[b.name] = i))
     this.parent = bones.map((b) => b.parent); if (this.id.Sword !== undefined) this.parent[this.id.Sword] = this.id.HandR
     this.piv = bones.map((b) => new THREE.Vector3(...b.pivot)); this.off = bones.map((_, i) => this.piv[i].clone().sub(this.parent[i] >= 0 ? this.piv[this.parent[i]] : v1.set(0, 0, 0)))
+    this.sc = new Float32Array(bones.length).fill(1); this.sleeves = this.id.HairBack !== undefined
     this.q = bones.map(() => new THREE.Quaternion()); this.w = bones.map(() => new THREE.Vector3()); this.rel = bones.map(() => new THREE.Quaternion())
     for (let c = 0; c < 5; c++) { const l: number[] = []; for (let r = 0; r < 4; r++) if (this.id[`Cape${c}${r}`] !== undefined) l.push(this.id[`Cape${c}${r}`]); if (l.length) this.cols.push(l) }
     const I = this.id, y = (b: string) => this.piv[I[b]].y * 100
@@ -123,6 +132,10 @@ export class Rig {
     this.sword = I.Sword !== undefined && I.Sheath !== undefined; this.spy = I.Spyglass !== undefined
     this.weapon = I.Sword ?? I.Hammer ?? -1; if (this.weapon >= 0) this.parent[this.weapon] = I.HandR
     this.sheath = I.Sheath !== undefined; this.spear = name === 'U_Spearman'; this.david = name === 'U_KingB'
+    this.reach = name === 'U_Jonathan' ? 0.22 : 0.26
+    if (name === 'U_Jonathan') { this.quiver = at(0.15643, -0.49384, 0.85543).normalize(); this.mouth = 0.5975; this.carryOut = 16; this.carryPitch = 32; this.staged = true }
+    else if (name === 'U_Longbowman') { this.carryOut = 16; this.carryPitch = 52; this.carrySwing = 0.12 }
+    else if (name === 'U_Spy') { this.quiver = at(0, -0.37461, 0.92718).normalize(); this.mouth = 0.2825 }
     this.panel = this.cols.map((col) => col.map((b, r) => {
       const at_ = (k: number) => this.piv[k], n = col.length
       let dx = -5, dz = -28
@@ -269,7 +282,17 @@ export class Rig {
       p[RP] = 5 + 4 * W * sw - 14 * level + 84 * drive; p[RIN] = 0; p[ROUT] = 9 + 6 * seated; p[REL] = 90 - p[RP]
     }
     // a shot: his chest comes round until his bow arm's side is to the foe (VLArcherCombat.cpp Pose: ChestTwist, RaiseSeconds)
-    const aimW = this.bow && f.shot >= 0 ? smooth(f.shot / 0.24) : 0; if (aimW > 0) p[CTWIST] += this.bow!.side * 48 * aimW
+    // (the bow comes up in RaiseSeconds and goes down as fast; the hand is on the arrow in 0.8 of ReachSeconds and off it in 0.28 s)
+    if (f.shot >= 0) { f.aimW = Math.min(1, f.shot / 0.24); f.handW = Math.min(1, f.shot / (this.reach * 0.8)) } else { f.aimW = Math.max(0, f.aimW - dt / 0.24); f.handW = Math.max(0, f.handW - dt / 0.28) }
+    const aimW = this.bow ? smooth(f.aimW) : 0; if (aimW > 0) p[CTWIST] += this.bow!.side * 48 * aimW
+    // a blow with the bow: wound back to the bow's side, swept across his front, and back to the carry (the Longbowman jabs straight out)
+    let bashW = 0, bashYaw = 0, jab = 0
+    if (this.bow && f.bash >= 0) {
+      const U = clamp(f.bash / Math.max(f.bashT, 0.05), 0, 1), long = this.name === 'U_Longbowman'
+      bashYaw = long ? 0 : this.bow.side * (U < 0.3 ? mix(0, -65, smooth(U / 0.3)) : mix(-65, 60, 1 - (1 - clamp((U - 0.3) / 0.3, 0, 1)) ** 2))
+      bashW = Math.min(smooth(U / 0.2), 1 - smooth((U - 0.7) / 0.3)); jab = long ? clamp(1 - Math.abs(U - 0.45) * 3, 0, 1) : -1
+      p[CTWIST] += bashYaw * 0.5 * bashW
+    }
     const tilt = p[TILT] * air, drop = p[DROP] * (1 - air) * (1 - seated), shift = p[SHIFT] * (1 - air) * (1 - seated)
     const root = rot(this.figQ, -tilt, 0, 0), rx = shift - this.hip * S(tilt * D), rz = -drop + this.hip * (1 - C(tilt * D))        // (tipped about the hips)
     const pelvis = rot(rel[I.Body], -p[PLEAN], p[PTWIST], p[PSIDE]), chest = rot(rel[I.Chest], -p[CLEAN], p[CTWIST], p[CSIDE]), head = rot(rel[I.Head], -p[HLEAN], p[HTWIST], 0)
@@ -293,16 +316,26 @@ export class Rig {
     if (B0) {
       // the bow is one with the fist: upright before his hip, leaning a little forward, its string towards his body
       const s = B0.side, right_ = s < 0, lean = (4 + 14 * clamp((f.speed - u.r.walk * 100) / Math.max(1, (u.r.run - u.r.walk) * 100), 0, 1)) * D, turn = 26 * D
-      rel[B0.arm].copy(rot(t2, 26 + 0.3 * p[right_ ? RP : LP], 0, s * (8 + 0.3 * p[right_ ? ROUT : LOUT])))
+      rel[B0.arm].copy(rot(t2, this.carryPitch + this.carrySwing * p[right_ ? RP : LP], 0, s * (this.carryOut + 0.3 * p[right_ ? ROUT : LOUT])))
       solve(B0.arm)
       this.hold(t2, at(S(lean), 0, C(lean), v1), at(-C(turn), s * S(turn), 0, v2)).multiply(B0.frame)
       rel[B0.fore].copy(q[B0.arm]).invert().multiply(t2); for (let b = B0.fore; b < this.n; b++) if (this.under(b, B0.fore)) solve(b)
       this.pull[0] = this.pull[1] = 1; f.arrow = false
+      if (this.scaled) { this.sc.fill(1); this.scaled = false }
+      if (bashW > 0) {
+        // the bow held out like a staff, level, pointing where the swipe has got to
+        const fq = this.figQ, ya = bashYaw * D, out = at(C(ya) * 0.97, S(ya) * 0.97, 0.24, v1).applyQuaternion(fq), down = at(0, 0, -1, v2).applyQuaternion(fq), chest = q[I.Chest]
+        t3.copy(chest).multiply(rot(t2, jab >= 0 ? 30 + 58 * jab : 58, bashYaw * 0.45, s * 14)); q[B0.arm].slerp(t3, bashW); rel[B0.arm].copy(chest).invert().multiply(q[B0.arm])
+        this.hold(t2, out, down).multiply(B0.frame); t3.copy(q[B0.fore]).slerp(t2, bashW); rel[B0.fore].copy(q[B0.arm]).invert().multiply(t3)
+        for (let b = B0.arm; b < this.n; b++) if (b === B0.arm || this.under(b, B0.arm)) solve(b)
+      }
       if (aimW > 0) {
         // ---- the shot (VLArcherCombat.cpp Pose): the bow raised upright in the line of the shot, its grip so far out that the string comes
         // back to the cheek; the other hand goes to the quiver, brings an arrow round to the string, draws it to the cheek and lets go
-        const fq = this.figQ, aim = at(1, 0, 0, SA).applyQuaternion(fq), up = at(0, 0, 1, SU).applyQuaternion(fq), chest = q[I.Chest], long = this.name === 'U_Longbowman'
-        rel[I.Head].slerp(t2.copy(chest).invert().multiply(fq), aimW); for (let b = I.Head; b < this.n; b++) if (b === I.Head || this.under(b, I.Head)) solve(b)
+        // (the shot is raised by the aim's pitch: the bow stands in the plane of the shot, the head tips by 0.4 of it)
+        const fq = this.figQ, P = f.pitch * D, aim = at(C(P), 0, S(P), SA).applyQuaternion(fq), up = at(0, 0, 1, SU).applyQuaternion(fq), chest = q[I.Chest], long = this.name === 'U_Longbowman'
+        up.addScaledVector(aim, -up.dot(aim)).normalize()
+        rel[I.Head].slerp(t2.copy(chest).invert().multiply(fq).multiply(rot(t3, f.pitch * 0.4, 0, 0)), aimW); for (let b = I.Head; b < this.n; b++) if (b === I.Head || this.under(b, I.Head)) solve(b)
         const cheek = at(0.06, s * 0.1, 0.065, SC).applyQuaternion(fq).add(w[I.Head])
         const foreAim = this.hold(SQ, up, v1.copy(aim).negate()).multiply(B0.frame), c0 = v1.copy(cheek).addScaledVector(up, -0.08).sub(v2.copy(this.off[I.Bow]).applyQuaternion(foreAim)).sub(w[B0.arm])
         const bb = c0.dot(aim), under = bb * bb - c0.lengthSq() + this.off[B0.fore].lengthSq(), elbow = c0.addScaledVector(aim, -bb + (under > 0 ? Math.sqrt(under) : 0)).normalize()
@@ -311,13 +344,14 @@ export class Rig {
         for (let b = B0.arm; b < this.n; b++) if (b === B0.arm || this.under(b, B0.arm)) solve(b)
         // the bow as it now stands: where the string rests, where the arrow lies, how far back the string can come
         const K = I.Bow, bq = q[K], shotWay = SS.copy(B0.back).applyQuaternion(bq).negate(), brace = SB.copy(B0.mid).addScaledVector(B0.along, 0.08).applyQuaternion(bq).add(w[K]), shelf = SH.copy(B0.along).multiplyScalar(0.08).applyQuaternion(bq).add(w[K])
-        const len = clamp(v1.copy(brace).sub(cheek).dot(shotWay), 0.1, Math.max(0.75 - B0.mid.dot(B0.back) - 0.06, 0.11)), full = SF.copy(brace).addScaledVector(shotWay, -len)
-        const T = f.shot, draw0 = 0.52, loose = draw0 + f.shotDraw, DA = B0.draw, DF = B0.drawFore, Q = I.Quiver
-        const quiver = Q !== undefined ? v1.copy(QUIVER).multiplyScalar(0.29).applyQuaternion(q[Q]).add(w[Q]) : at(-0.3, 0, 0.08, v1).applyQuaternion(fq).add(w[DA]), goal = SG, pole = SP, pr = at(0.3, s * 0.8, 0.6, v3), pd = long ? at(-0.78, s * 0.76, -0.28, v4) : at(-0.5, s * 0.85, 0.05, v4)
+        const len = clamp(v1.copy(brace).sub(cheek).dot(shotWay), 0.1, Math.max(0.75 * (long ? 1.2 : 1) - B0.mid.dot(B0.back) - 0.06, 0.11)), full = SF.copy(brace).addScaledVector(shotWay, -len)
+        const T = f.shot, RS = this.reach, draw0 = 2 * RS, loose = draw0 + f.shotDraw, DA = B0.draw, DF = B0.drawFore, Q = I.Quiver
+        const quiver = Q !== undefined ? v1.copy(this.quiver).multiplyScalar(this.mouth).applyQuaternion(q[Q]).add(w[Q]) : at(-0.3, 0, 0.08, v1).applyQuaternion(fq).add(w[DA]), goal = SG, pole = SP, pr = at(0.3, s * 0.8, 0.6, v3), pd = long ? at(-0.78, s * 0.76, -0.28, v4) : at(-0.5, s * 0.85, 0.05, v4)
         let held = false
-        if (T < 0.26) { goal.copy(quiver); pole.copy(pr) }
-        else if (T < draw0) { const k = smooth((T - 0.26) / 0.26), round = v5.copy(quiver).add(brace).multiplyScalar(0.5).addScaledVector(at(0, 1, 0, v2).applyQuaternion(fq), s * 0.14).addScaledVector(up, 0.06); goal.copy(quiver).lerp(round, k).lerp(round.lerp(brace, k), k); pole.copy(pr).lerp(pd, k) }       // (round the head, not through it)
-        else if (T < loose) { goal.copy(brace).lerp(full, smooth((T - draw0) / f.shotDraw)); pole.copy(pd); held = true }
+        if (T < 0) { goal.copy(full); pole.copy(pd) }
+        else if (T < RS) { goal.copy(quiver); pole.copy(pr) }
+        else if (T < draw0) { const k = smooth((T - RS) / RS), round = v5.copy(quiver).add(brace).multiplyScalar(0.5).addScaledVector(at(0, 1, 0, v2).applyQuaternion(fq), s * 0.14).addScaledVector(up, 0.06); goal.copy(quiver).lerp(round, k).lerp(round.lerp(brace, k), k); pole.copy(pr).lerp(pd, k) }       // (round the head, not through it)
+        else if (T < loose) { const P = clamp((T - draw0) / f.shotDraw, 0, 1); goal.copy(brace).lerp(full, this.staged ? mix(mix(0.45 * smooth(P / 0.2), 0.78, smooth((P - 0.65) / 0.12)), 1, smooth((P - 0.9) / 0.1)) : smooth(P)); pole.copy(pd); held = true }
         else { goal.copy(full).addScaledVector(shotWay, -0.04); pole.copy(pd) }                // (the hand comes off the string, back past the cheek)
         pole.applyQuaternion(fq)
         { // the arm that draws: its elbow out to the side the pole shows
@@ -325,7 +359,7 @@ export class Rig {
           const ca = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1), sa = Math.sqrt(Math.max(0, 1 - ca * ca)), sd = pole.addScaledVector(dir, -pole.dot(dir)).normalize()
           const el = v2.copy(dir).multiplyScalar(L1 * ca).addScaledVector(sd, L1 * sa), fist = v3.copy(dir).multiplyScalar(d).sub(el).normalize()
           const uq = t2.setFromUnitVectors(v4.copy(U0).normalize().applyQuaternion(chest), v5.copy(el).normalize()).multiply(chest), fq2 = t3.setFromUnitVectors(v4.copy(G0).normalize().applyQuaternion(uq), fist).multiply(uq)
-          const H = smooth(T / 0.208)
+          const H = smooth(f.handW)
           q[DA].slerp(uq, H); rel[DA].copy(chest).invert().multiply(q[DA]); fq2.copy(t1.copy(q[DF]).slerp(fq2, H)); rel[DF].copy(q[DA]).invert().multiply(fq2)
           for (let b = DA; b < this.n; b++) if (b === DA || this.under(b, DA)) solve(b)
         }
@@ -335,10 +369,16 @@ export class Rig {
           const b = i ? I.BowStringL : I.BowStringU, end = v2.copy(this.piv[b]).sub(this.piv[K]), now = v3.copy(hand).sub(w[K]).applyQuaternion(t2.copy(bq).invert()).sub(end), rest = v4.copy(B0.mid).sub(end), l0 = rest.length(), l1 = now.length()
           this.pullD[i].copy(rest.divideScalar(l0)); this.pull[i] = Math.max(0.05, l1 / l0); rel[b].setFromUnitVectors(rest, now.divideScalar(l1)); solve(b)
         }
-        if (T >= 0.26 && T < loose && I.Arrow !== undefined) {
+        if (T >= RS && T < loose && I.Arrow !== undefined) {
           const way = v2.copy(shelf).sub(hand).normalize()
-          if (T < draw0 && Q !== undefined) way.lerpVectors(v3.copy(QUIVER).applyQuaternion(q[Q]).negate(), way, smooth((T - 0.26) / (0.26 * 0.7))).normalize()
-          q[I.Arrow].setFromUnitVectors(ARROW_WAY, way); w[I.Arrow].copy(hand).addScaledVector(way, 0.25); f.arrow = true
+          if (T < draw0 && Q !== undefined) way.lerpVectors(v3.copy(this.quiver).applyQuaternion(q[Q]).negate(), way, smooth((T - RS) / (RS * 0.7))).normalize()
+          q[I.Arrow].setFromUnitVectors(ARROW_WAY, way); w[I.Arrow].copy(hand).addScaledVector(way, long ? 0.3 : 0.25); f.arrow = true
+        }
+        // the chunky sleeves overstate a bent elbow: it is eased towards the line from shoulder to wrist, the two pieces made
+        // smaller so that the joints stay closed, the fist and the bow where they were (VLArcherCombat.cpp Soften: 0.58 and 0.20)
+        if (this.sleeves && f.handW > 0) {
+          const blend = aimW * smooth(f.handW)
+          this.soften(B0.arm, B0.fore, K, 0.58 * blend); this.soften(DA, DF, DF === I.ForeR ? I.HandR : I.HandL, 0.2 * blend)
         }
       }
     }
@@ -347,7 +387,7 @@ export class Rig {
     f.fresh = false
     const hide = f.arrow ? -1 : I.Arrow ?? -1, o0 = f.row * W0 * 4, SU_ = I.BowStringU ?? -2, SL_ = I.BowStringL ?? -2
     for (let b = 0; b < this.n; b++) {
-      const o = o0 + b * 12, { x, y, z, w: s } = q[b], t = w[b], k = b === hide ? 0 : 1, xx = x * x, yy = y * y, zz = z * z, xy = x * y, xz = x * z, yz = y * z, wx = s * x, wy = s * y, wz = s * z
+      const o = o0 + b * 12, { x, y, z, w: s } = q[b], t = w[b], k = b === hide ? 0 : this.sc[b], xx = x * x, yy = y * y, zz = z * z, xy = x * y, xz = x * z, yz = y * z, wx = s * x, wy = s * y, wz = s * z
       data[o] = (1 - 2 * (yy + zz)) * k; data[o + 1] = 2 * (xy - wz) * k; data[o + 2] = 2 * (xz + wy) * k; data[o + 3] = t.x
       data[o + 4] = 2 * (xy + wz) * k; data[o + 5] = (1 - 2 * (xx + zz)) * k; data[o + 6] = 2 * (yz - wx) * k; data[o + 7] = t.y
       data[o + 8] = 2 * (xz - wy) * k; data[o + 9] = 2 * (yz + wx) * k; data[o + 10] = (1 - 2 * (xx + yy)) * k; data[o + 11] = t.z
@@ -439,6 +479,15 @@ export class Rig {
       rot(this.rel[H[i]], -h[o], 0, h[o + 1])
     }
   }
+  /** an elbow eased: `amount` of the way to the straight line from the upper arm's joint to `end`, which stays where and as it is */
+  private soften(upper: number, fore: number, end: number, amount: number) {
+    if (end === undefined || amount <= 0) return
+    const w = this.w, q = this.q, A = w[upper], U = v1.copy(w[fore]).sub(A), V = v2.copy(w[end]).sub(w[fore]), l1 = U.length(), l2 = V.length(); if (l1 < 0.01 || l2 < 0.01) return
+    const shift = v3.copy(w[end]).sub(A).multiplyScalar(l1 / (l1 + l2)).sub(U).multiplyScalar(amount), su = v4.copy(U).add(shift), sv = v5.copy(V).sub(shift)
+    this.sc[upper] = su.length() / l1; this.sc[fore] = sv.length() / l2; this.scaled = true
+    q[upper].premultiply(t2.setFromUnitVectors(U.normalize(), t3v.copy(su).normalize())); q[fore].premultiply(t2.setFromUnitVectors(V.normalize(), t3v.copy(sv).normalize()))
+    w[fore].copy(A).add(su)
+  }
   private under(b: number, a: number) { while (b >= 0) { if (b === a) return true; b = this.parent[b] } return false }
 
   /** the sword is one with the fist: the forearm turns as far as it takes, the wrist bends as far as a wrist bends */
@@ -505,4 +554,5 @@ export class Rig {
 }
 /** the left arm with a torch in the fist (rig.ts has the same) */
 const TORCH_ARM = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.63, 0, 0.35)), TORCH_FORE = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.91, 0, 0))
+const t3v = new THREE.Vector3()
 const AIM = new THREE.Vector3(), GRIP = new THREE.Vector3(), WRIST = new THREE.Vector3(), ELBOW = new THREE.Vector3(), LEVEL = new THREE.Quaternion(), HAND = new THREE.Quaternion()

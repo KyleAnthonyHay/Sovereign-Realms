@@ -5,7 +5,10 @@ import { crewCrank, towerRows } from './towerengine.ts'
 import { figureRows, type Pace } from './figbake.ts'
 
 export const FRAMES = 24
-export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead', 'ride', 'rideAttack', 'pray', 'attack2', 'attack3'] as const
+// ('stand': one still row, what a walk's steps grow out of; 'bash': a blow with the bow; 'aim..': the shot raised 25 and 50 degrees, lowered 20 and 40)
+export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead', 'ride', 'rideAttack', 'pray', 'attack2', 'attack3', 'stand', 'bash', 'aimU1', 'aimU2', 'aimD1', 'aimD2'] as const
+/** the shot's pitches, degrees: the level clip, then those above; the level clip, then those below */
+export const AIM_UP = [0, 25, 50], AIM_DOWN = [0, -20, -40]
 export type Clip = (typeof CLIPS)[number]
 type E = [number, number, number]
 /** turns about x (forward / back), y, z in radians, by bone; '@' = held to the world, not to the parent; '>' = moved by so much
@@ -37,7 +40,8 @@ const SEAT = { LegL: astride(1), LegR: astride(-1), ShinL: [0.995, 0, 0] as E, S
 
 const bowman = (k: string) => /Archer|Longbowman|Jonathan|Spy/.test(k)
 function pose(kind: string, clip: Clip, t: number): Pose {
-  if (clip === 'attack2' || clip === 'attack3') clip = 'attack'
+  if (clip === 'attack2' || clip === 'attack3' || clip === 'bash' || clip.startsWith('aim')) clip = 'attack'
+  if (clip === 'stand') clip = 'idle'
   const p = t * TAU, spear = kind === 'U_Spearman', bow = bowman(kind), left = kind === 'U_Jonathan'           // (Jonathan holds his bow in the right hand)
   const B = left ? 'R' : 'L', D = left ? 'L' : 'R', sg = left ? -1 : 1
   if (clip === 'dead') {
@@ -191,7 +195,7 @@ export function bakeRig(name: string, model: Model, pace?: Pace) {
   else for (let set = 0; set < sets; set++) CLIPS.forEach((clip, c0) => {
     const ci = c0 + set * CLIPS.length
     for (let f = 0; f < FRAMES; f++) {
-      const once = clip === 'attack' || clip === 'attack2' || clip === 'attack3' || clip === 'dead' || (name === 'U_Catapult' && clip === 'work') || (name === 'U_Builder' && clip === 'rideAttack')
+      const once = clip === 'attack' || clip === 'attack2' || clip === 'attack3' || clip === 'bash' || clip.startsWith('aim') || clip === 'dead' || (name === 'U_Catapult' && clip === 'work') || (name === 'U_Builder' && clip === 'rideAttack')
       const t = f / (once ? FRAMES - 1 : FRAMES), ps = name === 'U_Catapult' ? engine(clip, t) : pose(name, clip, t)
       if (set && clip !== 'dead') Object.assign(ps, TORCH)
       row(ps, ci * FRAMES + f, draws > 0 && !set && clip === 'idle' && !f)

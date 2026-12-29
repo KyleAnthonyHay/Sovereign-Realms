@@ -315,10 +315,10 @@ export class Batch {
   readonly geo: THREE.InstancedBufferGeometry
   n = 0
   private cap = 0
-  a!: Float32Array; b!: Float32Array; c: Float32Array | null = null
-  private third: boolean
-  constructor(src: THREE.BufferGeometry, mat: THREE.Material, third = false) {
-    this.geo = new THREE.InstancedBufferGeometry(); this.third = third
+  a!: Float32Array; b!: Float32Array; c: Float32Array | null = null; d: Float32Array | null = null
+  private third: boolean; private fourth: boolean
+  constructor(src: THREE.BufferGeometry, mat: THREE.Material, third = false, fourth = false) {
+    this.geo = new THREE.InstancedBufferGeometry(); this.third = third; this.fourth = fourth
     for (const [k, v] of Object.entries(src.attributes)) this.geo.setAttribute(k, v)
     this.geo.setIndex(src.index)
     if (src.userData.gpuBytes) this.geo.userData.srcGeo = src
@@ -328,7 +328,7 @@ export class Batch {
   private grow(n: number) {
     const mk = (old: Float32Array | null, name: string) => { const x = new Float32Array(n * 4); if (old) x.set(old); const at = new THREE.InstancedBufferAttribute(x, 4); at.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute(name, at); return x }
     (this.geo as { _maxInstanceCount?: number })._maxInstanceCount = undefined          // (three keeps the first count it saw)
-    this.a = mk(this.a ?? null, 'iA'); this.b = mk(this.b ?? null, 'iB'); if (this.third) this.c = mk(this.c, 'iC')
+    this.a = mk(this.a ?? null, 'iA'); this.b = mk(this.b ?? null, 'iB'); if (this.third) this.c = mk(this.c, 'iC'); if (this.fourth) this.d = mk(this.d, 'iD')
     this.cap = n
   }
   clear() { this.n = 0 }
@@ -341,7 +341,7 @@ export class Batch {
   done() {
     this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0
     if (!this.n) return
-    for (const k of this.third ? ['iA', 'iB', 'iC'] : ['iA', 'iB']) { const at = this.geo.getAttribute(k) as THREE.InstancedBufferAttribute; at.clearUpdateRanges(); at.addUpdateRange(0, this.n * 4); at.needsUpdate = true }
+    for (const k of this.fourth ? ['iA', 'iB', 'iC', 'iD'] : this.third ? ['iA', 'iB', 'iC'] : ['iA', 'iB']) { const at = this.geo.getAttribute(k) as THREE.InstancedBufferAttribute; at.clearUpdateRanges(); at.addUpdateRange(0, this.n * 4); at.needsUpdate = true }
   }
 }
 
