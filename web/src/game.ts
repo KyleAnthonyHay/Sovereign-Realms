@@ -768,7 +768,7 @@ export class Game {
     const L = this.link, u = this.world.unit(this.orders.was.get(L.me) ?? 0), mine = u && !u.dead && u.team === this.team && playable(u) && !u.rider ? u : null
     // (of several on one side the first has the king)
     const who = mine ?? (this.setup.players.find((p) => p.side === this.team)?.id === L.me ? this.king : null)
-    if (who && (this.orders.hands.get(who.id) ?? L.me) === L.me && this.led.take(who)) this.eye.still()
+    if (who && (this.orders.hands.get(who.id) ?? L.me) === L.me && this.led.take(who)) { this.eye.level(); this.eye.still() }        // (looking north, as the map's own camera: AVLKing::BeginPlay HomeYaw)
   }
   /** the end is told once, also to one who was away when it came */
   private decided(winner: number) { if (this.ended) return; this.ended = true; const won = winner === this.sides.home; if (this.hero) this.heroMode(false); this.sound.play(won ? 'victory' : 'defeat', 0.7); setTimeout(() => this.onOver(won), 1600) }
