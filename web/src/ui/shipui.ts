@@ -69,23 +69,23 @@ export class ShipUi {
 /** changes when the harbour's panel must be built again */
 export function harbourKey(g: Game, q: Harbour): string {
   const F = g.world.fleet
-  return q.queue.join() + (q.built >= 1) + (q.built > 0) + F.moored(q).slice(0, FLEET.max).map((s) => `${s.id}${F.canMend(s)}${g.world.time - s.hurtAt < FLEET.calm}`).join() + SHIP_KINDS.map((k) => F.canBuy(g.team, k)).join()
+  return q.queue.join() + (q.built >= 1) + (q.built > 0) + F.moored(q).slice(0, FLEET.max).map((s) => `${s.id}${F.canMend(s)}${g.world.time - s.hurtAt < FLEET.calm}`).join() + SHIP_KINDS.map((k) => F.canBuy(g.team, k)).join() + (F.count(g.team) === q.queue.length)
 }
 /** its fleet, the ships that lie there, those on order, and what it builds */
 export function harbourPanel(g: Game, q: Harbour, live: (() => void)[], cost: Cost): HTMLElement[] {
-  const F = g.world.fleet, own = q.team === g.team, sub = h('div.sub'), pips = h('div.pips', null, ...Array.from({ length: FLEET.max }, () => h('i')))
+  const F = g.world.fleet, own = q.team === g.team, sub = h('div.sub'), pips = h('div.pips', null, ...Array.from({ length: FLEET.max }, () => h('i'))), fleet = h('b.fleet')
   if (!own) { set(sub, 'The enemy builds and mends its ships here'); return [h('div.who', null, portrait(SHIPS.troopship.portrait, 64), h('div', null, h('h3', null, 'Enemy Harbour'), sub))] }
   live.push(() => {
     const m = q.queue.length, n = F.count(g.team) - m
     ;[...pips.children].forEach((e, i) => { const c = i < n ? 'on' : i < n + m ? 'due' : ''; if (e.className !== c) e.className = c })
-    set(sub, m ? `${n} afloat  ·  ${m} on order` : `${n} afloat`); pips.title = `Fleet ${n + m} / ${FLEET.max}`; sub.classList.toggle('amber', n + m >= FLEET.max)
+    set(sub, m ? `${n} afloat  ·  ${m} on order` : `${n} afloat`); set(fleet, `Fleet ${n + m} / ${FLEET.max}`); fleet.classList.toggle('amber', n + m >= FLEET.max)
   })
   // what lies here, the nearest first
   const ships = F.moored(q).slice(0, FLEET.max), dim = (t: string) => h('div.sub', null, t)
-  const lie = h('div.harb', null, h('div.hcap', null, 'IN HARBOUR'), ...(ships.length ? ships.map((s) => berthed(g, s, live)) : [dim('No ship of yours lies here.'), dim('Sail one within 30 m to repair it.')]))
+  const lie = h('div.harb', null, h('div.hcap', null, 'IN HARBOUR', h('small', null, 'repairs within 30 m')), ...(ships.length ? ships.map((s) => berthed(g, s, live)) : [dim('No ship of yours lies here.'), dim('Sail one within 30 m to repair it.')]))
   // what is being built, one at a time
   const left = (i: number) => { let t = 0; for (let j = 0; j <= i; j++) t += SHIPS[q.queue[j]].time * (j ? 1 : Math.max(0, 1 - q.built)); return t }
-  const due = h('div.harb', null, h('div.hcap', null, 'ON ORDER'), ...(q.queue.length ? q.queue.map((k, i) => {
+  const due = h('div.harb', null, h('div.hcap', null, 'ON ORDER', q.queue.length > 1 ? h('small', null, 'built one at a time') : null), ...(q.queue.length ? q.queue.map((k, i) => {
     const p = SHIPS[k], begun = i === 0 && q.built > 0, f = begun ? FLEET.cancel : 1, fill = h('i'), at = h('span.at' + (i ? '.soft' : ''))
     live.push(() => { if (q.queue[i] !== k) return; const stuck = q.built >= 1; fill.style.width = `${i ? 0 : Math.min(1, q.built) * 100}%`; at.classList.toggle('amber', !i && stuck); set(at, !i && stuck ? 'Blocked' : i ? `in ${clock(Math.ceil(left(i)))}` : clock(Math.ceil(left(0)))) })
     const off = h('button', { onclick: () => { g.do({ c: 'unlaunch', i }); g.sound.play('click', 0.5) } }, 'Cancel')
@@ -93,8 +93,8 @@ export function harbourPanel(g: Game, q: Harbour, live: (() => void)[], cost: Co
     return h('div.mend', null, h('span.nm', null, p.name), h('div.bar', null, fill), at, off)
   }) : [dim('Nothing on order.'), dim('A ship bought is built here, then launched.')]))
   const no = SHIP_KINDS.map((k) => F.canBuy(g.team, k)), all = no.every((w) => w && w === no[0] && !/enough/.test(w)) ? (F.count(g.team) >= FLEET.max ? `Fleet full: ${F.count(g.team)} of ${FLEET.max}, afloat or on order` : no[0] === 'Harbour busy' ? `Harbour busy: ${q.queue.length} on order here` : no[0]) : null
-  const buy = h('div', null, h('div.hcap', null, 'BUILD A SHIP', h('small' + (all ? '.amber' : ''), null, all ?? 'paid now, built in turn')), h('div.pb', null, ...SHIP_KINDS.map((k, i) => { const s = SHIPS[k], why = no[i]; return h('button.cell' + (why ? '.off' : ''), { title: [`Buy a ${s.name.toLowerCase()}`, ...(why ? [F.count(g.team) >= FLEET.max ? `Not now: ${F.count(g.team)} ships afloat or on order, the most a side may have.` : `Not now: ${why.toLowerCase()}.`] : []), s.about, `${s.gold} gold + ${s.food} food, paid now. It is built here in ${s.time} s, one ship at a time (more wait their turn), then launched into a free slip (all taken: off the harbour, on open water).`, `A side has ${FLEET.max} ships at most, every kind together (the one it starts with and those on order included).`, `Cancel one on order: all of its price back while it waits, ${FLEET.cancel * 100}% once it is being built.`].join('\n'), onclick: () => g.launch(k) }, portrait(s.portrait, 34), h('b', null, s.name, h('small', null, `${s.time} s`)), cost(s.gold, s.food, g.realm)) })))
-  return [h('div.port', null, h('div.pt', null, h('h3', null, 'Harbour'), pips, sub), h('div.pc', null, lie, due, buy))]
+  const buy = h('div', null, h('div.hcap', null, 'BUILD A SHIP', h('small' + (all ? '.amber' : ''), null, all ?? 'paid now, built in turn')), h('div.pb', null, ...SHIP_KINDS.map((k, i) => { const s = SHIPS[k], why = no[i]; return h('button.cell' + (why ? '.off' : ''), { title: [k === 'troopship' && F.count(g.team) === q.queue.length ? 'Replace your troop ship' : `Buy a ${s.name.toLowerCase()}`, ...(why ? [F.count(g.team) >= FLEET.max ? `Not now: ${F.count(g.team)} ships afloat or on order, the most a side may have.` : `Not now: ${why.toLowerCase()}.`] : []), s.about, `${s.gold} gold + ${s.food} food, paid now. It is built here in ${s.time} s, one ship at a time (more wait their turn), then launched into a free slip (all taken: off the harbour, on open water).`, `A side has ${FLEET.max} ships at most, every kind together (the one it starts with and those on order included); ${FLEET.max} of this kind.`, `Cancel one on order: all of its price back while it waits, ${FLEET.cancel * 100}% once it is being built.`].join('\n'), onclick: () => g.launch(k) }, portrait(s.portrait, 34), h('b', null, s.name, h('small', null, `${s.time} s`)), cost(s.gold, s.food, g.realm)) })))
+  return [h('div.port', null, h('div.pt', null, h('h3', null, 'Harbour'), pips, fleet, sub), h('div.pc', null, lie, due, buy))]
 }
 /** what mending a hull costs and asks */
 export function mendTitle(g: Game, s: Ship): string {

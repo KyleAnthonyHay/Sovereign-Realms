@@ -127,8 +127,8 @@ test('recruits wait in ranks in the yard, facing out', () => {
 })
 
 test('one in a pocket from which there is no way is taken back to the last good ground, a played one sooner', () => {
-  const { w, o, run, put, gap } = field(), n = w.nav, k = n.region.findIndex((g, i) => g > 0 && !w.joined(g, w.region) && n.free(i))
-  assert.ok(k >= 0, 'the mountain has such ledges')
+  const { w, o, run, put, gap } = field(), n = w.nav, k = n.region.findIndex((g, i) => g > 0 && !w.drops.fine(g) && n.free(i))
+  assert.ok(k >= 0, 'the mountain has such pockets')
   for (const played of [false, true]) {
     const u = put('king', 0, 0, 0); run(0.5)
     const was = { x: u.x, y: u.y }

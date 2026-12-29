@@ -15,7 +15,7 @@ export class Drops {
   /** one step of the fall, or of the slide down the bank: false if something stands in the way */
   private go(b: Body, vx: number, vy: number): boolean {
     const m = this.w.map, n = this.w.nav, X = b.x + vx * DT, Y = b.y + vy * DT, z = m.stand(X, Y), rise = z - b.z
-    if (n.solid[n.cell(X, Y)] || (rise > b.jump && rise > STEP)) return false
+    if (n.solid[n.cell(X, Y)] || this.w.temples.at(X, Y) || (rise > b.jump && rise > STEP)) return false
     b.jump = Math.max(0, b.jump - rise); b.x = X; b.y = Y; b.z = z
     return true
   }

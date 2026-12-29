@@ -196,6 +196,7 @@ export class World {
     this.hosted = this.mode === 'max' && this.heroes[0] && this.heroes[1]
     if (this.mode === 'max') this.heroes = [true, true]
     this.dice = (opt.seed ?? 7) >>> 0
+    this.farms = [this.dice % 3, (this.dice >>> 3) % 3]
     this.seeN = Math.round((map.half * 2) / SEE)
     const N = this.seeN * this.seeN
     this.sight = [new Uint8Array(N), new Uint8Array(N)]; this.explored = [new Uint8Array(N), new Uint8Array(N)]

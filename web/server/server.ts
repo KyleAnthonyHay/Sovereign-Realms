@@ -141,7 +141,7 @@ wss.on('connection', (ws) => {
     if (!from) { seated(r, s, have, null); return }
     // (one who missed much gets the state itself from another player's game; should it not come, the orders)
     const q = ++asked; waits = true
-    const a: Ask = { from, at: 0, left: 0, sum: 0, size: 0, parts: [], got: 0, done: (whole) => { clearTimeout(late); asks.delete(q); waits = false; if (ws.readyState !== 1 || room) return; if (rooms.get(r.code) !== r) { refuse('That battle is over'); return } seated(r, s, have, whole ? a : null) } }
+    const a: Ask = { from, at: 0, left: 0, sum: 0, size: 0, parts: [], got: 0, done: (whole) => { clearTimeout(late); asks.delete(q); waits = false; if (ws.readyState !== 1 || room) return; if (rooms.get(r.code) !== r) { refuse('That match is over: ask the host to start a new one'); return } seated(r, s, have, whole ? a : null) } }
     const late = setTimeout(() => a.done(false), STATE_MS); asks.set(q, a)
     from.send(JSON.stringify({ t: 'fetch', q }))
   }
@@ -172,20 +172,20 @@ wss.on('connection', (ws) => {
         rooms.set(r.code, r); sit(r, s); lobby(r)
       } else if (m.t === 'join') {
         const r = rooms.get(String(m.code ?? '').toUpperCase())
-        if (!r) { refuse('There is no room with that code'); return }
+        if (!r) { refuse(`No match has the code ${build(m.code).toUpperCase().slice(0, 12)}: check it with the host (their match must be open)`); return }
         if (other(r, m.v)) return
         if (r.started) {
           // (with the code he comes back to his own side, from any page of his: known by his key, else by his name)
           const free = r.seats.filter((x) => !x.ws), own = free.find((x) => x.key === m.key) ?? free.find((x) => x.name === clean(m.name))
-          if (own) back(r, own, 0, m.plain === true); else refuse(free.length ? 'That side belongs to the player who left the match: only they can rejoin it' : 'That battle has already begun')
+          if (own) back(r, own, 0, m.plain === true); else refuse(free.length ? 'That side belongs to the player who left the match: only they can rejoin it' : 'The match is full: everybody in it is there')
           return
         }
-        if (r.seats.length >= SEATS) { refuse('That room is full'); return }
+        if (r.seats.length >= SEATS) { refuse('The match is full'); return }
         const s: Seat = { id: Math.max(...r.seats.map((x) => x.id)) + 1, key: randomBytes(12).toString('hex'), name: clean(m.name), side: r.seats.filter((x) => x.side === 0).length > r.seats.filter((x) => x.side === 1).length ? 1 : 0, ws: null, gone: false }
         r.seats.push(s); sit(r, s); lobby(r)
       } else if (m.t === 'again') {
         const r = rooms.get(String(m.code ?? '')), s = r?.seats.find((x) => x.key === m.key)
-        if (!r || !s) { refuse('That battle is over'); return }
+        if (!r || !s) { refuse('That match is over: ask the host to start a new one'); return }
         if (other(r, m.v)) return
         if (r.started) back(r, s, Number.isInteger(m.have) && (m.have as number) > 0 ? m.have as number : 0, m.plain === true); else { sit(r, s); lobby(r) }
       }
