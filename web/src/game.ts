@@ -753,7 +753,9 @@ export class Game {
   }
   private get w() { return this.world }
   /** steps missed, as many as go into a frame, unseen */
-  private hurry() { const l = this.link, w = this.world, t = performance.now(); while (l.behind > 2 && performance.now() - t < 40) this.step(l.next()!, false); w.events.length = 0; this.view.changed(w) }
+  private hurry() { const l = this.link, w = this.world, t = performance.now(); while (l.behind > 2 && performance.now() - t < 40) this.step(l.next()!, false); w.events.length = 0; this.view.changed(w); if (w.over >= 0) this.decided(w.over) }
+  /** the end is told once, also to one who was away when it came */
+  private decided(winner: number) { if (this.ended) return; this.ended = true; const won = winner === this.sides.home; if (this.hero) this.heroMode(false); this.sound.play(won ? 'victory' : 'defeat', 0.7); setTimeout(() => this.onOver(won), 1600) }
   frame(dt: number) {
     const w = this.world
     playPad(this, dt)
@@ -881,7 +883,7 @@ export class Game {
         case 'boarded': if (e.team === this.team) { this.note('Enemies are aboard your ship!', 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6) } break
         case 'captured': if (see(e.x, e.y)) S.at('ready', e.x, e.y, 0.8); break
         case 'beast': this.beast(e, see(e.x, e.y)); break
-        case 'over': if (!this.ended) { this.ended = true; const won = e.winner === this.sides.home; if (this.hero) this.heroMode(false); S.play(won ? 'victory' : 'defeat', 0.7); setTimeout(() => this.onOver(won), 1600) } break
+        case 'over': this.decided(e.winner); break
       }
     }
     w.events.length = 0
