@@ -48,7 +48,7 @@ test('who left comes back with the code to his own side, and only he', async () 
   // (nothing is given twice: the next turn is the one after those he was handed)
   assert.equal((await d.until('turn')).n, s.turn)
   a.say({ t: 'leave' }); assert.match((await d.until('no')).why, /host ended the match/)
-  const e = new One({ t: 'join', name: 'Ben', code }); assert.match((await e.until('no')).why, /no room/)
+  const e = new One({ t: 'join', name: 'Ben', code }); assert.match((await e.until('no')).why, /No match has the code/)
   for (const x of [a, c, d, e]) x.ws.close()
 })
 test('a page of another build is refused with a line its player can read, whichever way he comes', async () => {

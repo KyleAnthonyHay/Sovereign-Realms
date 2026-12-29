@@ -341,6 +341,8 @@ export class Life {
       const w = this.slumps[i], b = w.b; w.t += dt
       if (w.t >= w.T) { this.slumps.splice(i, 1); continue }
       const k = w.t / w.T, info = this.models.index[b.model]
+      // (a site given up: its walls settle course by course into their footings)
+      if (w.top < 1e3) { L.put(b.model, info.lods.length - 1, b.x, b.z - 0.02, -b.y, b.yaw, 1, w.team).cut([-1e3, -1e3, -1e3, 1e3, w.top * Math.max(0.02, 1 - Math.floor(ease(k) * 8) / 8), 1e3], 0, false); continue }
       L.put(b.model, info.lods.length - 1, b.x, b.z - 0.02, -b.y, b.yaw, 1, w.team).cut([-1e3, -1e3, -1e3, 1e3, w.top, 1e3], 0, false).moved(0, -Math.min(w.top, info.hi[1]) * k * k, 0)
     }
     for (let i = this.withers.length - 1; i >= 0; i--) {

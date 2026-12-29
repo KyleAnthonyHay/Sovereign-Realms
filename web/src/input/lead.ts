@@ -297,14 +297,16 @@ export class Lead {
     if (pinch) { if (!eye.first) eye.zoom((e.deltaY * 0.0041) / 0.032); return }
     if (now - W.at > PAIR || W.n * n < 0) W.n = 0
     W.at = now
+    // (the glass up, or a bow drawn, the view stays the one it is; behind an archer the camera still goes in and out)
+    if (eye.glass > 0) { W.n = 0; return }
+    const drawing = k.bow > 0 && k.bow < 4 || g.keys.has('alt') && k.r.ranged
     if (eye.first) {
-      if (eye.glass > 0) return
-      const drawing = k.bow > 0 && k.bow < 4 || g.keys.has('alt') && k.r.ranged
       // the Spy's lens is on the wheel at any time, Jonathan's while he draws
       if (drawing || k.kind === 'spy' && !(n > 0 && this.pull <= 0)) { if (k.kind !== 'king') this.pull = Math.min(1, Math.max(0, this.pull - 0.25 * n)); W.n = 0; return }
       W.n = Math.max(0, W.n + n); if (W.n >= 2) { W.n = 0; this.eyes(false, true) }
       return
     }
+    if (drawing) { W.n = 0; eye.zoom(n); return }
     if (n < 0 && eye.hz <= 0.001) { W.n += n; if (W.n <= -2) { W.n = 0; this.eyes(true) } return }
     W.n = 0; eye.zoom(n)
   }

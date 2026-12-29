@@ -159,7 +159,7 @@ export class Navy {
     // (within reach: the fleet's own way of bringing a broadside round)
     if (this.off(m, s.x, s.y) <= GUN * 0.85) { if (s.sailing && !s.mark) w.fleet.halt(s); if (s.mark !== m.id || !s.pursue) w.fleet.strike(s, m.id); return true }
     if ((s.sailing || s.dock) && w.time - t.at < (still ? 20 : 6)) return true
-    const p = stand ?? this.standOff(s, still ? m.cx : m.x, still ? m.cy : m.y, (x, y) => this.off(m, x, y), 0, GUN * 0.82 + 12, GUN * 0.82)
+    const p = stand ?? this.standOff(s, still ? m.cx : m.x, still ? m.cy : m.y, (x, y) => this.off(m, x, y), 15, GUN * 0.82 + 12, GUN * 0.82)
     if (!p) { this.skip.set(m.id, w.time + 20); return false }
     this.sail(s, t, p.x, p.y)
     return true

@@ -25,7 +25,7 @@ export function upgrades(c: Commander) {
     const cost = w.upgradeCost(home)!.gold, saving = save > 0 && R.gold - cost < save && R.goldCap >= save
     if ((R.pop + 3 >= R.popCap || R.gold >= R.goldCap * 0.85) && !saving && R.gold >= cost + 60) w.upgrade(home)
   }
-  if (!c.p.upgrades || R.gold < R.goldCap * 0.7 || save > 0 || c.count('mine') < 2) return
+  if (!c.p.upgrades || R.gold < R.goldCap * 0.7 || save > 0) return
   const pressed = c.clock - c.lastFoe < 60 || c.clock - c.raided < 90
   const rank = (b: Building) => (pressed && b.kind === 'tower' ? -1 : b.kind === 'mine' ? 0 : b.kind === 'barracks' || b.kind === 'range' ? 1 : b.kind === 'farm' ? 2 : 3)
   let best: Building | null = null
@@ -50,12 +50,10 @@ export function recruit(c: Commander) {
   }
   if (!schools.length) return
   const queue = p.queue + (c.ratio < 0.8 && p.adapt > 0 ? 1 : 0), core = blades + bows, S = c.navy.save
-  // (saving for a galleon with an army that will do: only what its price leaves. The original asks the same of his gold; his line
-  // troops cost none, and with one mine he then trained nobody for minutes on end)
-  const poor = S.gold > 0 && core >= 8 && c.ratio >= 0.8 && !c.atHome && c.posture !== 'defend'
-  if (poor && R.food < S.food + 100) return
+  // (saving for a galleon with an army that will do: nobody, unless what is in hand leaves the ship's price)
+  if (S.gold > 0 && core >= 8 && c.ratio >= 0.8 && !c.atHome && c.posture !== 'defend' && (R.gold < S.gold + 100 || R.food < S.food + 100)) return
   const E = TROOPS.catapult
-  if (core >= 8 && !(poor && R.gold < S.gold + 100) && engines < 1 + (c.count('tower', c.foe) >= 2 ? 1 : 0) + (c.clock > 900 ? 1 : 0) && R.gold >= E.gold + 150 && R.food >= E.food + 100)
+  if (core >= 8 && engines < 1 + (c.count('tower', c.foe) >= 2 ? 1 : 0) + (c.clock > 900 ? 1 : 0) && R.gold >= E.gold + 150 && R.food >= E.food + 100)
     for (const b of schools) if (b.kind === 'workshop' && !b.queue.length && !w.train(b, 'catapult')) return
   const swords = core === 0 || blades / core < c.blades
   for (const k of swords ? (['barracks', 'range'] as const) : (['range', 'barracks'] as const)) {
@@ -119,6 +117,9 @@ export function build(c: Commander) {
   if (!(crew + queued(c, 'builder')) || sites >= Math.max(1, crew)) return
   const barracks = c.count('barracks'), ranges = c.count('range'), farms = c.count('farm'), mines = c.count('mine'), towers = c.count('tower'), { gold, food, pop, popCap: cap } = R
   if (!mines && broke(c)) return
+  // (the order is for a realm that starts with a mine and no farm; here he starts with two farms and no mine: the mine below stands
+  // in for its first step)
+  if (!c.buildStep && farms && !mines) c.buildStep = 1
   while (c.buildStep < ORDER.length && ((ORDER[c.buildStep] === 'barracks' && barracks) || (ORDER[c.buildStep] === 'range' && ranges))) c.buildStep++
   const past = c.buildStep >= ORDER.length, list: Want[] = []
   const want = (k: BuildingKind, step = false, near: Pt | null = null) => {
@@ -127,8 +128,10 @@ export function build(c: Commander) {
     if (n >= limit(k, R.castleLevel)) { if (step) c.buildStep++; return }
     if ((c.blocked.get(k) ?? 0) <= c.clock && !list.some((q) => q.k === k)) list.push({ k, step, near })
   }
-  // (the original starts from a mine on its first maps. Here nobody has one and the Temple gives no gold: with Farm and Barracks
-  // paid the Range could never be, and the whole list would wait for it for ever. So a mine comes before all while he has none)
+  // (the one step he goes before the original's list: a mine while he has none. The original's sticks on this very map: all its
+  // mines are free ones, the Temple gives no gold, and of the 400 a side starts with 145 are left after Farm and Barracks, ten short
+  // of the Range the whole list then waits for (VLEnemyAI.cpp ManageBuilding, "break" at what he cannot pay). Its own battles there
+  // stay at 145 gold, +0 a minute, to the end)
   if (!mines) want('mine')
   if (!farms && c.buildStep > 0) want('farm')
   if (!barracks && c.buildStep > 0) want('barracks')
@@ -142,14 +145,12 @@ export function build(c: Commander) {
   }
   const held = c.chart.places[c.contested]
   if (c.posture === 'contest' && held && c.chart.places.some((q) => q.kind === 'vein' && c.freeVein(q.mine) && hyp(q.x - held.x, q.y - held.y) < 40)) want('mine', false, held)
-  // (and up to two of them in any quiet posture, for the same reason: where a realm starts with mines, holding the middle of the
-  // map leaves it with them; here he would sit on one for the whole battle)
-  if (past && c.veins > 0 && (c.posture === 'expand' ? mines < farms + 1 : mines < 2 && c.posture !== 'defend' && c.posture !== 'regroup')) want('mine')
+  if (past && c.veins > 0 && c.posture === 'expand' && mines < farms + 1) want('mine')
   if (!past) want(ORDER[c.buildStep], true)
   else {
     if (cap < R.ceiling && pop >= cap - 2) want('farm')
     if (food < 200 && gold > 300) want('farm')
-    if (farms > mines * 2 + 1 || gold < 150 * 1.25) want('mine')          // (its price went up by a quarter since that 150 was set: at 175 it was never both wanted and paid for)
+    if (farms > mines * 2 + 1 || gold < 150) want('mine')
     if (towers < 1 + Math.floor(mines / 2) + Math.min(c.foeAttacks, 2)) want('tower')
     if (food > 450 && barracks < 2) want('barracks')
     if (food > 450 && ranges < 2) want('range')
@@ -183,10 +184,7 @@ function next(c: Commander, list: Want[], at: number) {
   const L = price(q.k), left = R.gold - L.gold, S = c.navy.save.gold
   if (R.gold < L.gold || R.food < L.food) return
   const urgent = q.step || ((q.k === 'farm' || q.k === 'barracks' || q.k === 'range') && !c.count(q.k)) || (q.k === 'mine' && !c.count('mine'))
-  // (a mine, too, while he saves for a galleon: it has paid for itself in two minutes, and he starts without one here)
-  if (S > 0 && !urgent && q.k !== 'treasury' && q.k !== 'mine' && left < S) return
-  // (with one mine or none he keeps the price of the next in hand, once the first houses stand)
-  if (c.buildStep >= ORDER.length && c.count('mine') < 2 && q.k !== 'mine' && !urgent && left < price('mine').gold) return
+  if (S > 0 && !urgent && q.k !== 'treasury' && left < S) return
   if (c.ferry.saves && q.k !== 'mine' && !urgent && left < price('mine').gold) return
   c.search = { list, at, go: look(c, q.k, q.near) }
 }

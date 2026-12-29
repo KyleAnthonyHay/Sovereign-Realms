@@ -30,7 +30,7 @@ export interface Ship {
   mend: number; raided: number; landT: number; lastDown: number; scuttled: boolean
 }
 /** one who stands, walks or fights on a ship, in the ship's frame */
-export interface Rider { ship: number; st: 'up' | 'seat' | 'off' | 'raid' | 'hand' | 'down' | 'walk'; x: number; y: number; z: number; yaw: number; path: Place[]; wait: number; goal: Pt | null; plank: number; idle: number; push: number; deck: boolean; /** in the Hulk's cabin (1), in her hold (2) */ hold?: number; /** he went down with a ship let go: no fall, no cry */ quiet?: boolean }
+export interface Rider { ship: number; st: 'up' | 'seat' | 'off' | 'raid' | 'hand' | 'down' | 'walk'; x: number; y: number; z: number; yaw: number; path: Place[]; wait: number; goal: Pt | null; plank: number; idle: number; push: number; deck: boolean; /** in the Hulk's cabin (1), in her hold (2) */ hold?: number; /** in a player's hand: his speed in the ship's frame, and how far down a gangplank he is */ vx?: number; vy?: number; gang?: number; /** he went down with a ship let go: no fall, no cry */ quiet?: boolean }
 export interface Harbour { team: number; x: number; y: number; ox: number; oy: number; queue: ShipKind[]; built: number; retry: number; /** it has been said that no slip is free */ full: boolean; /** the harbour house */ hut: { x: number; y: number; z: number; yaw: number } | null }
 export type Mark = Unit | Building | Ship
 
@@ -39,6 +39,8 @@ const out3 = (t: number) => { const q = 1 - clamp(t, 0, 1); return 1 - q * q * q
 const glide = (t: number) => { const A = 0.3, k = 2 / (2 - A); t = clamp(t, 0, 1); return t < A ? (k * t * t) / (2 * A) : k * (t - A / 2) }
 const settle = (t: number) => { const A = 0.3; t = clamp(t, 0, 1); return t < A ? (t * t) / A : A + 2 * (t - A) - sq(t - A) / (1 - A) }
 const LANE = 2 * 3.438 + 4.5, LANES = [LANE, LANE * 0.6], SOON = [0.75, 1.5, 2.5, 3.5, 5], DOCK_RANGE = 30, RANGE = 36
+/** seconds he pushes against a ship's side to go over it */
+const OVER = 0.25
 /** the lowest ground a gangplank goes down to: a beach is waded at its edge (PlankDropFor) */
 const FOOT = -WADE - 0.05
 
@@ -264,19 +266,6 @@ export class Fleet {
   }
   /** the free berth nearest a point of the land, or none within r of it (the commander's ferry) */
   berthAt(s: Ship, x: number, y: number, r: number): Pt | null { const l = this.freeSlip(-1, x, y, r, s.plan, s); return l && this.sea.berth(l, s.plan.stemX, s.plan.hb) }
-  /** the shore nearest to there where her gangplank can go down on land that will do, not beside one tried already */
-  beachAt(s: Ship, x: number, y: number, r: number, ok: (p: Pt) => boolean, but: readonly Pt[]): Pt | null {
-    const S = this.sea, from = S.openNear(s.x, s.y, 8), own = from < 0 ? -1 : S.sea[from], list: { k: number; d: number }[] = []
-    if (own < 0) return null
-    for (let k = 0; k < S.n * S.n; k++) {
-      if (S.sea[k] !== own || S.room[k] > 4.2) continue
-      const X = S.px(k), Y = S.py(k), d = hyp(X - x, Y - y)
-      if (d <= r && !S.inSlipZone(X, Y) && !but.some((p) => hyp(p.x - X, p.y - Y) < 25)) list.push({ k, d })
-    }
-    list.sort((a, b) => a.d - b.d || a.k - b.k)
-    for (const { k } of list) { const X = S.px(k), Y = S.py(k), l = S.landing(X, Y, 9.5); if (l && l.z >= FOOT && l.z <= s.plan.gates[0][2] + 1.2 && ok(l)) return { x: X, y: Y } }
-    return null
-  }
   /** straight into the berth in reach */
   dock(s: Ship): boolean {
     const b = this.berthNear(s)
@@ -808,6 +797,9 @@ export class Fleet {
       return
     }
     if (u.ctrl) { if (r.st === 'seat' || r.st === 'up') { r.st = 'walk' } return this.walkHero(u, r, s) }
+    // (let go of on a gangplank or in the Hulk's hold: he is on the deck again)
+    if (r.gang !== undefined) { r.gang = undefined; [r.x, r.y] = deckClamp(s.plan, r.x, r.y, r.x, r.y) }
+    if (r.hold) { r.hold = 0; r.x = -5.7; r.y = 0 }
     r.deck = r.st !== 'up' || r.deck
     const mine = s.team === u.team, foes = s.raided > 0 || !mine ? this.foes(u, s) : []
     if (foes.length && r.st !== 'off' && r.st !== 'down') { this.fight(u, r, s, foes); return }
@@ -923,52 +915,96 @@ export class Fleet {
     const aim = w.hands.facing(u)
     if (aim !== null) { r.yaw = wrap(r.yaw + clamp(wrap(s.yaw - aim - r.yaw), -15.7 * DT, 15.7 * DT)); u.yaw = wrap(s.yaw - r.yaw) }
     if (s.team === u.team && this.seatOf(s, u) < 0 && this.seat(s, u) < 0 && !r.idle) { r.idle = 1; this.say(u.team, 'No room aboard', true) }
-    if (m < 0.1) { r.push = 0; if (s.team !== u.team && !this.foes(u, s).length) this.capture(s, u.team); return }
-    const fx = cos(s.yaw), fy = sin(s.yaw), a = c.x * fx + c.y * fy, b = c.x * fy - c.y * fx, v = u.bow ? u.r.walk * 0.2 : c.run ? u.r.run : u.r.walk
-    if (s.kind === 'hulk' && this.walkHold(u, r, s, a * v, b * v)) return
-    const [nx, ny] = deckClamp(p, r.x, r.y, r.x + a * v * DT, r.y + b * v * DT)
-    const moved = hyp(nx - r.x, ny - r.y)
-    if (aim === null) r.yaw = wrap(r.yaw + clamp(wrap(atan2(b, a) - r.yaw), -11 * DT, 11 * DT))
+    if (s.team !== u.team && r.gang === undefined && !r.path.length && !this.foes(u, s).length) { this.capture(s, u.team); return }
+    // the stick in the ship's frame, his speed gathered and lost as on the ground
+    const fx = cos(s.yaw), fy = sin(s.yaw), a = m < 0.1 ? 0 : c.x * fx + c.y * fy, b = m < 0.1 ? 0 : c.x * fy - c.y * fx, v = u.bow && u.bow < 5 ? u.r.walk * 0.2 : c.look ? u.r.walk * 0.6 : c.run ? u.r.run : u.r.walk, k = Math.min(1, DT * 9)
+    let vx = r.vx ?? 0, vy = r.vy ?? 0
+    vx += (a * v - vx) * k; vy += (b * v - vy) * k
+    if (m < 0.1 && hyp(vx, vy) < 0.15) vx = vy = 0
+    if (r.gang !== undefined) { this.walkPlank(u, r, s, vx, vy, aim !== null); return }
+    if (s.kind === 'hulk' && this.walkHold(u, r, s, vx, vy)) { r.vx = vx; r.vy = vy; return }
+    // out through an entry port onto its gangplank
+    if (b && deckLevel(p, r.x) === 0) for (const [i, q] of s.planks.entries()) if (b * q.side > 0.4 && Math.abs(r.x - p.gates[q.gate][0]) < 0.8 && r.y * q.side > p.walk.hy - 0.3) { r.plank = i; r.gang = 0; r.push = 0; this.walkPlank(u, r, s, vx, vy, aim !== null); return }
+    const tx = r.x + vx * DT, ty = r.y + vy * DT, [nx, ny] = deckClamp(p, r.x, r.y, tx, ty), cut = hyp(tx - nx, ty - ny)
+    let ox = 0, oy = 0
+    if (cut > 0.0005) {
+      // against the side: along it; pushed on into it a while: over it, where there is something to step on
+      ox = (tx - nx) / cut; oy = (ty - ny) / cut
+      const into = Math.max(0, vx * ox + vy * oy)
+      vx -= ox * into; vy -= oy * into
+      r.push = m > 0.3 && (a * ox + b * oy) / m > 0.5 ? r.push + DT : 0
+    } else r.push = 0
+    r.vx = vx; r.vy = vy
+    if (aim === null && hyp(vx, vy) > 0.2) r.yaw = wrap(r.yaw + clamp(wrap(atan2(vy, vx) - r.yaw), -11 * DT, 11 * DT))
     r.x = nx; r.y = ny; r.z += (deckZ(p, nx, ny) - r.z) * 0.6
-    if (s.landed) for (const [i, k] of s.planks.entries()) { const g = p.gates[k.gate]; if (b * k.side > 0.4 && Math.abs(r.x - g[0]) < 0.9 && r.y * k.side > p.walk.hy - 0.35 && deckLevel(p, r.x) === 0) { const [fx2, fy2] = this.local(s, k.x, k.y); r.plank = i; r.deck = false; r.st = 'walk'; r.goal = null; r.path = [[g[0], k.side * g[1], g[2]], [fx2, fy2, k.z]]; return } }
-    // pushing at the rail: over the side, where there is something to step on
-    if (moved < v * DT * 0.35) r.push += DT; else r.push = 0
-    if (r.push < 0.25) return
+    if (r.push < OVER) return
     r.push = 0
-    const ux = (c.x / m), uy = (c.y / m), [wx, wy] = this.world(s, r.x, r.y)
+    const wx0 = fx * ox + fy * oy, wy0 = fy * ox - fx * oy, [wx, wy] = this.world(s, r.x, r.y)
     for (const d of [0.7, 1.2, 1.7, 2.3, 3]) {
-      const X = wx + ux * d, Y = wy + uy * d
+      const X = wx + wx0 * d, Y = wy + wy0 * d
       for (const o of this.near(s, 40)) {
-        const [lx, ly] = this.local(o, X, Y), h = deckZ(o.plan, lx, ly)
-        if (o.sailing || lx < o.plan.walk.x0 - 4 || lx > o.plan.walk.x1 || Math.abs(ly) > o.plan.walk.hy || Math.abs(h - r.z) > 1.7) continue
-        this.unseat(s, u); u.rider = { ship: o.id, st: 'walk', x: r.x, y: r.y, z: r.z, yaw: r.yaw, path: [], wait: 0, goal: null, plank: 0, idle: 0, push: 0, deck: true }
-        const q = u.rider, [sx, sy] = this.local(o, wx, wy); q.x = sx; q.y = sy; q.path = [[lx, ly, h]]; q.yaw = wrap(o.yaw - u.yaw)
+        const [lx, ly] = this.local(o, X, Y), [qx, qy] = deckClamp(o.plan, lx, ly, lx, ly), h = deckZ(o.plan, qx, qy)
+        if (hyp(lx - qx, ly - qy) > 0.05 || Math.abs(h + o.z - r.z - s.z) > 1.7) continue
+        if (this.join(u, o, qx, qy)) { const q = u.rider!; [q.x, q.y] = this.local(o, wx, wy); q.z = r.z; q.path = [[qx, qy, h]] }
         return
       }
       const k = w.nav.cell(X, Y), z = w.map.stand(X, Y)
       if (w.nav.free(k) && w.shores.has(w.nav.region[k]) && z > r.z - 2.5 && z < r.z + 0.7) { const [lx, ly] = this.local(s, X, Y); r.deck = false; r.st = 'walk'; r.goal = null; r.path = [[lx, ly, z]]; return }
     }
   }
-  /** a hero on foot in the player's hand comes to a gangplank or a deck's edge */
+  /** along a gangplank by his own keys, down and up again; off its foot he walks on */
+  private walkPlank(u: Unit, r: Rider, s: Ship, vx: number, vy: number, aims: boolean) {
+    const p = s.planks[r.plank], W = s.plan.walk
+    u.jump = u.vz = 0
+    const back = (x: number, y: number) => { r.gang = undefined; [r.x, r.y] = deckClamp(s.plan, x, y, x, y); r.z = deckZ(s.plan, r.x, r.y); r.vx = vx; r.vy = vy }
+    if (!p) return back(s.plan.gates[0][0], (r.y < 0 ? -1 : 1) * (W.hy - 0.2))          // (it is drawn in: he is on the deck by the port)
+    const g = s.plan.gates[p.gate], gy = p.side * (g[1] - 0.4), [fx, fy] = this.local(s, p.x, p.y), L = hyp(fx - g[0], fy - gy) || 1, dx = (fx - g[0]) / L, dy = (fy - gy) / L, v = vx * dx + vy * dy, t = r.gang! + v * DT
+    r.vx = dx * v; r.vy = dy * v
+    if (!aims && Math.abs(v) > 0.2) r.yaw = wrap(r.yaw + clamp(wrap(atan2(r.vy, r.vx) - r.yaw), -11 * DT, 11 * DT))
+    if (t < 0) { vx = r.vx; vy = r.vy; return back(g[0], gy - p.side * 0.6) }
+    if (t < L) { r.gang = t; r.x = g[0] + dx * t; r.y = gy + dy * t; r.z = g[2] + ((p.z - g[2]) * t) / L; return }
+    const [wx, wy] = this.world(s, dx, dy), ux = wx - s.x, uy = wy - s.y
+    r.x = fx + dx * 0.4; r.y = fy + dy * 0.4; r.st = 'walk'; r.deck = false; r.goal = null
+    this.pathDone(u, r, s); u.vx = ux * v; u.vy = uy * v
+  }
+  /** one in a player's hand comes into a ship's frame: on his own side's a place, on a foe's he storms her, if there is room */
+  private join(u: Unit, s: Ship, x: number, y: number, plank = -1, gang = 0): boolean {
+    if (u.team === s.team) { if (this.seat(s, u) < 0) { this.say(u.team, 'No room aboard', true); return false } }
+    else if (!s.landed || s.sailing || this.room(s) <= 0) { this.say(u.team, s.landed && !s.sailing ? 'The boat is full: no room aboard to storm it' : 'The boat is not landed: it cannot be boarded', true); return false }
+    const was = u.rider && this.w.ship(u.rider.ship), c = cos(s.yaw), n = sin(s.yaw)
+    if (was) this.unseat(was, u)
+    if (u.on) this.w.mounts.leave(u)
+    const [X, Y] = deckClamp(s.plan, x, y, x, y)
+    u.rider = { ship: s.id, st: 'walk', x: X, y: Y, z: deckZ(s.plan, X, Y), yaw: wrap(s.yaw - u.yaw), path: [], wait: 0, goal: null, plank: Math.max(0, plank), idle: 0, push: 0, deck: true, vx: u.vx * c + u.vy * n, vy: u.vx * n - u.vy * c }
+    if (plank >= 0) { u.rider.gang = gang; this.walkPlank(u, u.rider, s, 0, 0, true) }
+    if (u.team !== s.team) { s.raided = 4; this.w.emit({ e: 'boarded', team: s.team, x: s.x, y: s.y, z: 2 }) }
+    return true
+  }
+  /** one on foot in the player's hand comes aboard: up a gangplank from its foot, over the side from ground about the deck's height, or down onto it from a jump */
   tryHero(u: Unit) {
-    const c = u.ctrl!, m = hyp(c.x, c.y), w = this.w
-    if (m < 0.3) { u.pushed = 0; return }
-    for (const s of w.ships) {
-      if (s.dead || s.sailing || sq(s.x - u.x) + sq(s.y - u.y) > 900) continue
+    const c = u.ctrl!, m = hyp(c.x, c.y)
+    if (u.pushed < 0) { u.pushed = Math.min(0, u.pushed + DT); return }          // (just refused)
+    let toward = false
+    for (const s of this.w.ships) {
+      if (s.dead || sq(s.x - u.x) + sq(s.y - u.y) > 625) continue
+      let by = false
       for (const [i, p] of s.planks.entries()) {
-        const g = s.plan.gates[p.gate], [gx, gy] = this.world(s, g[0], p.side * g[1]), dx = gx - u.x, dy = gy - u.y, l = hyp(dx, dy) || 1
-        if (hyp(p.x - u.x, p.y - u.y) < 1.1 && Math.abs(u.z - p.z) < 1.2 && (c.x * dx + c.y * dy) / l > 0.4) { this.step(u, s, i, 'walk'); u.rider!.deck = true; return }
+        const g = s.plan.gates[p.gate], [gx, gy] = this.world(s, g[0], p.side * (g[1] - 0.4)), dx = gx - p.x, dy = gy - p.y, l = hyp(dx, dy) || 1, d = hyp(p.x - u.x, p.y - u.y)
+        if (d < 2.5) by = true
+        if (d < 1 && Math.abs(u.z - p.z) < 1.2 && m > 0.1 && (c.x * dx + c.y * dy) / l / m > 0.5) { u.pushed = this.join(u, s, g[0], 0, i, Math.max(0, l - 0.01)) ? 0 : -2; return }
       }
-      // from a quay straight over the rail
-      const [lx, ly] = this.local(s, u.x + (c.x / m) * 1.6, u.y + (c.y / m) * 1.6), W = s.plan.walk
-      if (this.dist(s, u.x, u.y) < 3 && hyp(u.vx, u.vy) < u.r.walk * 0.5) {
-        u.pushed += DT
-        const [dx2, dy2] = deckClamp(s.plan, lx, ly, clamp(lx, W.x0, W.x1), clamp(ly, -W.hy, W.hy)), h = deckZ(s.plan, dx2, dy2)
-        if (u.pushed > 0.25 && h - u.z < 1.7 && h - u.z > -2.5 && deckLevel(s.plan, dx2) === 0) { this.step(u, s, 0, 'walk'); u.rider!.deck = true; u.rider!.path = [[dx2, dy2, h]]; u.pushed = 0; return }
-        return
-      }
+      const [lx, ly] = this.local(s, u.x, u.y), [qx, qy] = deckClamp(s.plan, lx, ly, lx, ly), gap = hyp(lx - qx, ly - qy), dz = deckZ(s.plan, qx, qy) + s.z - u.z - u.jump
+      if (u.jump > 0 && u.vz <= 0 && gap < 0.05 && dz > -0.6 && dz < 0.2) { if (this.join(u, s, qx, qy)) { u.jump = u.vz = 0; u.pushed = 0 } else u.pushed = -2; return }
+      if (by || gap < 0.005 || gap > 3 || dz < -1.5 || dz > 0.9 || u.jump > 0 || m < 0.1) continue
+      const [ax, ay] = this.world(s, qx, qy)
+      if ((c.x * (ax - u.x) + c.y * (ay - u.y)) / gap / m < 0.6) continue
+      toward = true
+      if ((u.pushed += DT) < OVER) break
+      u.pushed = 0
+      if (this.join(u, s, qx, qy)) { const r = u.rider!; r.x = lx; r.y = ly; r.z = u.z - s.z; r.path = [[qx, qy, deckZ(s.plan, qx, qy)]] } else u.pushed = -2
+      return
     }
-    u.pushed = 0
+    if (!toward) u.pushed = 0
   }
 
   // ---------------------------------------------------------------- harm

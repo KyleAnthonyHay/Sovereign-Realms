@@ -94,6 +94,8 @@ export class Room implements Link {
   onPause: (on: boolean, by: string) => void = () => {}
   onGone: (why: string) => void = () => {}
   onAway: () => void = () => {}
+  /** a player went: on purpose, or his connection (the banner says how he comes back) */
+  onLeft: (who: string, left: boolean) => void = () => {}
   /** the room's song (all in it hear the same soundtrack) and how long ago it began, ms */
   onSong: (song: number, ago: number) => void = () => {}
   private timer: ReturnType<typeof setInterval>
@@ -111,7 +113,7 @@ export class Room implements Link {
     ws.onclose = () => {
       if (this.closed) return
       const k = seat()
-      if (this.code && k && this.tries++ < 20) { this.onNote('Connection lost, trying again', true); setTimeout(() => { if (!this.closed) this.ws = this.open({ t: 'again', ...k, have: this.got }) }, Math.min(4000, 500 * this.tries)) } else { this.closed = true; clearInterval(this.timer); this.onGone('The game server cannot be reached') }
+      if (this.code && k && this.tries++ < 20) { this.onNote('Connection lost, trying again', true); setTimeout(() => { if (!this.closed) this.ws = this.open({ t: 'again', ...k, have: this.got }) }, Math.min(4000, 500 * this.tries)) } else { this.closed = true; clearInterval(this.timer); this.onGone(this.got ? 'The connection to the match was lost: REJOIN takes you back to your side' : 'No game server answered') }
     }
     return ws
   }
@@ -146,10 +148,10 @@ export class Room implements Link {
       case 'fetch': void this.give(m.q); break
       case 'turn': if (m.n === this.got) { this.turns.push(m.g ?? []); this.got++ } break
       case 'pause': this.paused = m.on; this.onPause(m.on, m.by); break
-      case 'left': this.away.set(m.id, { name: m.name, left: !!m.left }); this.onNote(`${this.who(m.name)} has ${m.left ? 'left the match' : 'disconnected'}: they can rejoin with ${this.code}`, true); this.onAway(); break
+      case 'left': { const was = this.away.get(m.id); this.away.set(m.id, { name: m.name, left: !!m.left }); if (was?.left !== !!m.left) this.onLeft(this.who(m.name), !!m.left); this.onAway(); break }
       case 'back': this.away.delete(m.id); if (m.id !== this.me) this.onNote(`${this.who(m.name)} is back in the match`, false); this.onAway(); break
       case 'apart': this.onNote('The players\' battles no longer agree', true); break
-      case 'no': this.closed = true; if (!/already begun|belongs|versions/.test(m.why) && [undefined, this.code || this.sought].includes(lastSeat()?.code)) forget(); clearInterval(this.timer); this.ws.close(); this.onGone(m.why); break
+      case 'no': this.closed = true; if (!/is full|belongs|versions/.test(m.why) && [undefined, this.code || this.sought].includes(lastSeat()?.code)) forget(); clearInterval(this.timer); this.ws.close(); this.onGone(m.why); break
       case 'pong': this.ping = performance.now() - m.at; break
       case 'song': if (Number.isInteger(m.n) && m.n >= 0 && m.ago >= 0) this.onSong(m.n, m.ago); break
     }

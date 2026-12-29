@@ -74,3 +74,9 @@ test('a state that is not whole: he asks once more, for the orders', async () =>
   const c = new Page({ t: 'again', ...key }), start = c.start.bind(c); c.room.onStart = (s, state) => { if (state) c.room.anew(); else start(s) }
   await until(() => !!c.w, 'back', a); assert.equal(c.began, 0); await play(1200, a, c); alike(a, c); end(c)
 })
+
+test('whom a player had in hand is remembered when he leaves, and the clock of a decided match stands', () => {
+  const w = new World(loadMap(), { difficulty: 1, seed: 3 }), o = new Orders(w), u = w.units.find((q) => q.team === 0 && q.kind === 'king')!
+  o.apply(0, 7, { c: 'hero', id: u.id, x: 0, y: 0, r: 0, h: 0, a: 0 }); o.drop(7); assert.equal(o.was.get(7), u.id); assert.equal(u.ctrl, null)
+  for (let i = 0; i < 40; i++) w.step(); w.hurtBuilding(w.realms[1].castle!, 1e6, 0, 0); const t = w.played; for (let i = 0; i < 40; i++) w.step(); assert.equal(w.played, t); assert.ok(w.time > t)
+})

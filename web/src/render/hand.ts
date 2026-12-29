@@ -247,10 +247,10 @@ export class Hand {
     // the bow drawn, held, loosed
     const drawing = bow && pulling
     this.fill = drawing ? Math.min(1, t / drawOf(u.kind)) : 0
-    this.pull += ((drawing ? smooth(this.fill * 1.5) : 0) - this.pull) * ease(drawing ? 14 : 9)
-    const e3 = smooth, back = drawing ? 0.45 * e3(this.fill / 0.15) + 0.33 * e3((this.fill - 0.4) / 0.2) + 0.22 * e3((this.fill - 0.7) / 0.15) : 0
+    this.pull += ((drawing ? smooth(this.fill) : 0) - this.pull) * ease(drawing ? 14 : 9)
+    const e3 = smooth, back = drawing ? 0.45 * e3(this.fill / 0.15) + 0.33 * e3((this.fill - 0.65) / 0.08) + 0.22 * e3((this.fill - 0.9) / 0.06) : 0
     this.string += (back - this.string) * ease(back > this.string ? 18 : 60)
-    this.shake += ((this.fill > 0.85 ? 1 : 0) - this.shake) * ease(6)
+    this.shake += ((this.fill >= 0.999 ? 1 : 0) - this.shake) * ease(6)
     if (u.swing >= 0 && u.struck && u.bow !== 5 && !this.released) { this.released = true; this.kick.v += bow ? 130 : 0 }
     // (a blow that lands jolts it back)
     const hits = u.hand?.hits ?? 0; if (hits > this.hits && u.swing >= 0) this.kick.v -= 70; this.hits = hits

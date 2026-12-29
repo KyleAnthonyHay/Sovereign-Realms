@@ -88,9 +88,7 @@ export class Commander {
     if (w.cheat?.hold[this.team]) return
     if (w.over >= 0 || !this.home) return          // (once it is decided he gives no more orders)
     this.clock += dt; this.thinkAt -= dt; this.microAt -= dt
-    // (no scout boat nor galleon before a mine, a Barracks and a Range are laid: where a realm starts without a mine the boat's
-    // price is the Barracks')
-    this.navy.step(dt, (this.posture === 'defend' && this.atHome) || this.ferry.saves || !this.count('mine') || !this.count('barracks') || !this.count('range'))
+    this.navy.step(dt, (this.posture === 'defend' && this.atHome) || this.ferry.saves)
     if (this.stage) { this.think(); return }
     if (this.thinkAt <= 0) { this.thinkAt += this.p.think; this.stage = 1; this.think(); return }
     if (this.p.micro && this.microAt <= 0) { this.microAt = this.p.micro; micro(this); return }
@@ -102,8 +100,8 @@ export class Commander {
     switch (this.stage++) {
       case 1: this.rally(); this.strength = sum(this.army); observe(this); break
       case 2: track(this); reckon(this); break
-      case 3: upgrades(this); recruit(this); spy(this); siege(this); break
-      case 4: build(this); break
+      case 3: upgrades(this); build(this); break
+      case 4: recruit(this); spy(this); siege(this); break
       case 5:
         if (this.clock < this.strategyAt) { this.stage = 7; this.stand(); break }
         this.strategyAt = this.clock + this.p.strategy; this.asked = false

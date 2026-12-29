@@ -27,7 +27,12 @@ export function launch(c: Commander, field: Squad): boolean {
     for (const s of c.squads) if (s.role === 'patrol' || s.role === 'picket' || s.role === 'reserve' || s.role === 'guard') c.men(s.units).sort((x, y) => share(x) - share(y) || x.id - y.id).slice(s.role === 'guard' ? 2 : 0).forEach((u) => { if (!c.engaged(u) && share(u) > 0.5 && !have.has(u.id)) more.push(u) })
     ours += sum(more)
   }
-  const n = body.length + more.length, full = c.realm.pop >= c.realm.popCap - 1
+  // the picket's chosen ones and these join the field army, whether it goes now or not
+  body = [...body, ...more]
+  const go = ids(body)
+  for (const s of c.squads) if (s !== field) s.units = s.units.filter((id) => !go.has(id))
+  for (const u of body) if (!field.units.includes(u.id)) field.units.push(u.id)
+  const n = body.length, full = c.realm.pop >= c.realm.popCap - 1
   if (!after) {
     // the odds are good; or the houses are full and waiting wins nothing; or he has waited long; or it is the last push
     if (!(ours >= defence * p.advantage || full || (p.impatient && c.clock > c.nextWave + 150 && ours >= defence * 0.85) || (all && n >= wanted(c)))) return false
@@ -41,11 +46,7 @@ export function launch(c: Commander, field: Squad): boolean {
     if (r === 'later') { c.asked = true; return false }
     round = r
   }
-  // ---- it is decided: who goes, who stays in reserve
-  body = [...body, ...more]
-  const go = ids(body)
-  for (const s of c.squads) if (s !== field) s.units = s.units.filter((id) => !go.has(id))
-  for (const u of body) if (!field.units.includes(u.id)) field.units.push(u.id)
+  // ---- it is decided
   c.nextWave = c.clock + HELD
   if (round) {
     body.sort((x, y) => +x.r.ranged - +y.r.ranged || share(y) - share(x) || x.id - y.id)

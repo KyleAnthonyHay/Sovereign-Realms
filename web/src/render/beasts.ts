@@ -47,6 +47,8 @@ export class Beasts {
   steps: Steps | null = null
   /** through a hero's eyes nothing is shown through anything */
   close = false
+  /** round his own eyes: a beast of his that stands there is not drawn (as render/troops.ts `clear`) */
+  clear: { x: number; y: number; r: number } | null = null; private cleared = new Set<number>()
   private scene: THREE.Scene; private shadow: THREE.Scene
   private sp = new THREE.Sphere(new THREE.Vector3(), 2.4)
   hasCasters = false
@@ -105,7 +107,8 @@ export class Beasts {
       let dy = u.yaw - u.pyaw; if (dy > PI) dy -= 2 * PI; if (dy < -PI) dy += 2 * PI
       const yaw = u.pyaw + dy * k, lion = u.kind === 'lion', name = lion ? 'U_Lion' : 'U_Horse'
       sp.center.set(x, z + 1.3, -y); sp.radius = lion ? 3.6 : 2
-      const own = u.id === hidden, vis = (!own || lion) && (!lion || u.id !== this.under) && fr.intersectsSphere(sp), sh = shadowFr.intersectsSphere(sp), d = cp.distanceTo(sp.center)
+      const own = u.id === hidden, C = this.clear, near = !!C && !own && u.id !== this.under && u.team === ME.team && !u.dead && Math.hypot(x - C.x, y - C.y) < C.r + (this.cleared.has(u.id) ? 0.3 : 0), vis = !near && (!own || lion) && (!lion || u.id !== this.under) && fr.intersectsSphere(sp), sh = shadowFr.intersectsSphere(sp), d = cp.distanceTo(sp.center)
+      if (near) this.cleared.add(u.id); else this.cleared.delete(u.id)
       let l = this.looks.get(u.id)
       if (!l) this.looks.set(u.id, (l = { clock: (u.id * 1.37) % 9, seen: 0, spread: 0, run: 0, cycle: 0, air: new THREE.Vector3(), turn: 0, bank: 0, yaw, press: 0, spring: 0, flare: 0, pounce: 1, wasAir: false, tail: new Array(8).fill(0), flex: [0, 1].map(() => [0, 1, 2].map(() => [0, 0, 0])), planted: [true, true, true, true], row: 0, saddle: { p: new THREE.Vector3(0, 140, 0), q: new THREE.Quaternion() }, peak: 0, lion, dip: 0 }))
       l.seen = now

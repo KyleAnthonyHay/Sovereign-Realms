@@ -760,6 +760,16 @@ export class Game {
   private get w() { return this.world }
   /** steps missed, as many as go into a frame, unseen */
   private hurry() { const l = this.link, w = this.world, t = performance.now(); while (l.behind > 2 && performance.now() - t < 40) this.step(l.next()!, false); w.events.length = 0; this.view.changed(w); if (w.over >= 0) this.decided(w.over) }
+  /** a player's battle opens in the hero's view; back in a match under way, behind the one he had in hand, else the king */
+  begin() { if (this.link.behind < 25) this.opened(); else this.opens = true }
+  private opens = false
+  private opened() {
+    this.opens = false; if (this.hero || this.world.over >= 0) return
+    const L = this.link, u = this.world.unit(this.orders.was.get(L.me) ?? 0), mine = u && !u.dead && u.team === this.team && playable(u) && !u.rider ? u : null
+    // (of several on one side the first has the king)
+    const who = mine ?? (this.setup.players.find((p) => p.side === this.team)?.id === L.me ? this.king : null)
+    if (who && (this.orders.hands.get(who.id) ?? L.me) === L.me && this.led.take(who)) { this.eye.level(); this.eye.still() }        // (looking north, as the map's own camera: AVLKing::BeginPlay HomeYaw)
+  }
   /** the end is told once, also to one who was away when it came */
   private decided(winner: number) { if (this.ended) return; this.ended = true; const won = winner === this.sides.home; if (this.hero) this.heroMode(false); this.sound.play(won ? 'victory' : 'defeat', 0.7); setTimeout(() => this.onOver(won), 1600) }
   frame(dt: number) {
@@ -773,6 +783,7 @@ export class Game {
       // (a player who fell behind, or came back, runs the missed steps as fast as his machine can)
       if (this.back) { const b = this.back; while (link.behind && performance.now() - now < 60) this.step(link.next()!, false); w.events.length = 0; if (!link.behind) this.isBack(b); this.view.changed(w); this.eye.update(dt, innerWidth / innerHeight, null); return }
       if (late > 25) this.hurry()
+      if (this.opens && link.behind < 3) this.opened()
       this.acc = Math.min(this.acc + dt * this.speed * (late > 2 ? 1 + Math.min(1, (late - 2) * 0.12) : 1), 0.3)
       while (this.acc >= DT) { const g = link.next(); if (!g) { this.acc = DT; this.stalled ||= now; break } this.stalled = 0; this.acc -= DT; this.step(g, true) }
       if (!this.hero) this.steer(dt)

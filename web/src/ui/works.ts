@@ -10,6 +10,7 @@ import { MOUNT } from '../sim/mounts.ts'
 import { STONE } from '../sim/stones.ts'
 import type { Building } from '../sim/world.ts'
 import { autoText } from '../sim/works.ts'
+import { wallsOf } from './gains.ts'
 import { I, asset, clock, h, icon, portrait, set } from './dom.ts'
 
 const show = (e: HTMLElement, on: boolean) => { if (e.hidden === on) e.hidden = !on }
@@ -67,7 +68,7 @@ export const turnTitle = (why: string | null) => ['Turn it a quarter turn clockw
 /** what a raised Temple brings (AVLHUD::CastleUnlocks) */
 function unlocks(from: number, to: number): [number, string, boolean][] {
   const a = BUILDINGS.castle.levels[from - 1], n = BUILDINGS.castle.levels[to - 1], out: [number, string, boolean][] = [[I.pop, `Troop ceiling ${a.ceiling} > ${n.ceiling}  ·  the Temple houses ${a.housing} > ${n.housing}`, false]]
-  if (n.shots !== a.shots || n.dmg !== a.dmg) out.push([I.bow, `Archers on its walls ${a.shots} > ${n.shots}  ·  arrows ${a.dmg} > ${n.dmg}`, false])
+  if (n.shots !== a.shots || n.dmg !== a.dmg) out.push([I.bow, wallsOf(a, n), false])
   out.push([I.coin, `Stores hold ${num(a.storage!)} > ${num(n.storage!)} gold and food`, false], [I.castle, `Walls ${num(a.hp)} > ${num(n.hp)}`, false])
   BUILDINGS.granary.levels.forEach((L, i) => { if (L.castle && L.castle > from && L.castle <= to) out.push([46, `Granary and Treasury upgrade to level ${i + 1}`, true]) })
   return out
