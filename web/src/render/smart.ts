@@ -5,7 +5,7 @@
 import type { Quality } from './view.ts'
 
 export const RUNGS: readonly (readonly [Quality, number])[] = [['high', 1], ['high', 0.85], ['medium', 0.85], ['medium', 0.7], ['low', 0.7], ['low', 0.6], ['low', 0.5]]
-const NAME = { high: 'High', medium: 'Medium', low: 'Low' }, GOAL = 1000 / 60
+const NAME = { high: 'High', medium: 'Medium', low: 'Low' }, GOAL = (most: number) => 1000 / (most > 0 ? Math.min(60, most) : 60)
 export class Smart {
   /** [overhead, on foot] */
   readonly rung: [number, number]
@@ -14,6 +14,8 @@ export class Smart {
   private readonly shut = RUNGS.map(() => ({ until: 0, wait: 60 })); private rose = -1e9; private clock = 0
   /** the settings say what it runs at */
   told: () => void = () => {}
+  /** the player's own limit of frames, 0: none; it aims no higher (UpdateSmart) */
+  most = 60
   private readonly apply: (q: Quality, share: number) => void
   constructor(guess: Quality, kept: [number, number] | null, apply: (q: Quality, share: number) => void) {
     this.apply = apply; const at = guess === 'high' ? 0 : guess === 'medium' ? 2 : 4; this.best = at
@@ -32,8 +34,8 @@ export class Smart {
     const t = this.sum / 1000, avg = this.sum / this.n, mine = this.busy / this.n, k = this.rung[this.foot]; this.sum = this.busy = this.n = 0; this.clock += t
     if (this.rest > 0) { this.rest -= t; return false }
     // (a battle held up by the page's own work would not run faster with a poorer picture)
-    const held = mine > GOAL
-    this.slow = avg > GOAL * 1.12 && !held ? this.slow + t : 0; this.crawl = avg > GOAL * 1.6 && !held ? this.crawl + t : 0; this.good = avg < GOAL * 1.03 ? this.good + t : 0
+    const goal = GOAL(this.most), held = mine > goal
+    this.slow = avg > goal * 1.12 && !held ? this.slow + t : 0; this.crawl = avg > goal * 1.6 && !held ? this.crawl + t : 0; this.good = avg < goal * 1.03 ? this.good + t : 0
     const down = this.crawl >= 2 ? 2 : this.slow >= 3 ? 1 : 0
     if (down && k < RUNGS.length - 1) {
       if (this.clock - this.rose < 30) { const s = this.shut[k]; s.until = this.clock + s.wait; s.wait = Math.min(600, s.wait * 2) }

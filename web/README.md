@@ -20,6 +20,9 @@ On a home network friends open the address `npm run serve` prints (the firewall 
 the internet the same server has to run on a public machine (`PORT` sets the port; put it behind https and the page uses
 `wss` by itself). `VITE_SERVER=wss://...` at build time points the page at a server elsewhere. Deploy page and server together.
 
+**Without the server**: Multiplayer > Host on this network. The host's own page keeps the room (`src/net/rooms.ts`, the same code
+as the server's) and friends join by an invite (`src/net/direct.ts`, `invite.ts`). The match ends when the host leaves.
+
 Only orders travel. The server (`server/server.ts`) gathers them ten times a second and gives every browser the same
 turn; each browser works the battle out alone (`src/net`, `src/sim`). So **nothing in `src/sim`, `src/net/orders.ts`,
 `src/core/nav.ts`, `map.ts` or `ships.ts` may use** `Math.sin/cos/atan2/hypot/pow`, `**`, `Math.random`, clocks, or the
@@ -50,10 +53,10 @@ arrows; needed after any change of a building's model) and `hallcam.mjs` (the Te
 F1 lists all keys. The ones worth knowing:
 
 - **Overview**: left click chooses, twice plays the unit; Alt+click takes all of a kind; right click orders, Shift queues,
-  X stops (Builders: repair); Shift+1-6 makes a platoon (Ctrl+1-6 in full screen); H opens the big map, `.` the next free Builder, `,` the
+  X stops (Builders: repair); Ctrl or Shift+1-6 makes a platoon; H opens the big map, `.` the next free Builder, `,` the
   last alert; N the postcard; holding Alt shows a button's card at once.
-- **Hero**: V first person, Tab between hero and overview, F draws the sword, R commands, Shift mounts, a right click works
-  the Temple's doors; the Lion of Judah comes after a prayer at the altar. A catapult can be driven by hand too.
+- **Hero**: a battle opens behind King David. V first person, Tab between hero and overview, F draws the sword, R commands, Shift mounts, a right click works
+  the Temple's doors; decks and gangplanks are walked with the keys; the Lion of Judah comes after a prayer at the altar. A catapult can be driven by hand too.
 - **Building**: free plans, T turns, Shift lays several, Builders clear trees and boulders, yards train by themselves with Auto.
 - **Ships**: buy at the dock, right click boards, L unloads, archers shoot from the decks, an enemy's landed ship is stormed.
 - **Gamepad**: left stick walks or pans, right turns and zooms, Y hero or overview, A jump, X sword, RB strike, RT bow, LB lock.
@@ -61,13 +64,17 @@ F1 lists all keys. The ones worth knowing:
   (`src/net/snapshot.ts`, format `SNAP`) with its orders beside it. Raise `RULES_AGE` in `src/core/saves.ts` whenever a
   rule in `src/sim` changes; older saves still open from their state.
 - **Settings**: graphics (Smart holds 60 frames a second by itself), resolution, camera angle, look speed, sounds, songs, fog.
+- **As an app**: "Install the game" on the title (Chrome, Edge; https or localhost) gives it a window of its own.
 - **DEV MODE**: New Game > Standard switches to Dev Blank or Dev Max; F10 opens the panel, F7 takes the other side.
 
 ## Not possible in a browser
 
-- Ctrl+1-6 in an ordinary tab: Chrome keeps them for its tabs. In full screen (https or localhost) they work; Shift or Alt do always.
-- Turning the view with two fingers on a trackpad: only Safari tells a page of it.
-- Quit (a page cannot close a tab the player opened), setting the monitor's resolution (Settings changes the points drawn
-  instead), frames without VSync, a page that is itself the server (rooms go through `server/server.ts`).
+- Ctrl+W, T and N in an ordinary tab belong to the browser. They reach the game in the installed window, or in full screen in
+  Chrome and Edge (F11 or Alt+Enter). Ctrl+1-6 work in Chrome and Edge tabs too; Shift or Alt+1-6 everywhere.
+- Turning the view by a two-finger twist: only Safari tells a page of it. Elsewhere Shift and a two-finger swipe turn it.
+- Quit where the page may not close itself: it shows in the installed game, or in a tab opened straight on it.
+- Changing the monitor's own resolution (Settings changes the points drawn, and the installed window's size), and frames faster than the screen.
+- Finding a match with nothing passed along: without the server an invite and a reply go by hand. With no STUN server named
+  that works within one network; over the internet a STUN server must be named, and some routers need a relay.
 
 The commander claims a mine first: this map starts both sides without one, and the PC game's order of building waits for gold there.

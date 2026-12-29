@@ -126,6 +126,7 @@ input[type=range] { width: 100%; accent-color: var(--gold) }
 input.field { width: 100%; font: 700 17px Roboto; color: var(--text); background: rgba(0, 0, 0, .35); border: 1px solid var(--edge); border-radius: 7px; padding: 11px 14px; user-select: text; -webkit-user-select: text } input.field.code { width: 130px; text-transform: uppercase; letter-spacing: 4px; text-align: center }
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px } .side { border: 1px solid var(--edge2); border-radius: 7px; padding: 12px 14px; min-height: 104px; display: flex; flex-direction: column; gap: 3px } .side b { color: var(--gold); margin-bottom: 4px } .side.on { border-color: var(--gold); background: rgba(240, 180, 64, .1) } .side:hover { border-color: var(--gold) }
 .codeb { letter-spacing: 4px; color: var(--text) }
+.sheet.direct { width: min(660px, 94vw) } textarea.field.inv { display: block; width: 100%; resize: none; font: 500 12px/1.45 Roboto; letter-spacing: .3px; color: var(--text); background: rgba(0, 0, 0, .35); border: 1px solid var(--edge); border-radius: 7px; padding: 9px 12px; user-select: text; -webkit-user-select: text; word-break: break-all } textarea.field.inv:focus { outline: none; border-color: var(--gold) } input.field.stun { font-size: 14px; font-weight: 500; padding: 8px 12px } .sheet.direct .hintline { min-height: 1.3em }
 
 .hint { display: flex; align-items: center; gap: 16px }
 .hint span { display: flex; align-items: center; gap: 5px }

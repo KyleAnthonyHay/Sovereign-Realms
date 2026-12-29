@@ -39,3 +39,4 @@ button.buy { display: flex; align-items: center; gap: 7px; height: 34px; padding
 /* (that wide card: over the build menu while it is open, there is no room beside it) */
 .sel.shift:has(> :nth-child(5)):has(.row > :nth-child(4)) { bottom: 270px } .sel.shift:has(> :nth-child(5)):has(.row > :nth-child(4)) ~ .groups { bottom: 12px }
 @container (min-width: 1300px) { .keys { grid-template-columns: repeat(3, 1fr); gap: 1px 26px } .keys div { padding: 2.5px 0; font-size: 12.5px } }
+.sheet { scrollbar-width: thin; scrollbar-color: rgba(240, 180, 64, .45) transparent }

@@ -44,7 +44,9 @@ export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; 
   /** the player's own scale of the panels (scale: that times the window's), and Graphics: Smart, or a fixed tier */
   size: number; gfx: 'smart' | 'low' | 'medium' | 'high'; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number
   /** the share of the picture's points a fixed tier draws (Smart has its own) */
-  share: number }
+  share: number
+  /** frames drawn a second at most, 0: as the screen shows */
+  frames: number }
 type Mode = 'attack' | 'patrol' | 'guard' | 'unload' | 'retreat' | 'ground' | null
 /** how an order is given: after the last one, at the ground itself, at a walk */
 interface How { add?: boolean; spot?: boolean; walk?: boolean }
@@ -552,9 +554,14 @@ export class Game {
       }
       if (e.button === 0 && this.box) { const b = this.box; this.box = null; if (Math.hypot(e.clientX - b.x, e.clientY - b.y) >= 8) this.boxed(b, { x: e.clientX, y: e.clientY }, e.shiftKey); else this.clicked(e.clientX, e.clientY, e.shiftKey, e.altKey) }
     })
-    on(cv, 'wheel', (e: WheelEvent) => {
-      e.preventDefault()
+    on(cv, 'wheel', (ev: WheelEvent) => {
+      ev.preventDefault()
       if (this.paused) return
+      // (with Shift a browser lays the wheel on its side: a notch is stood up again; two fingers' swipe turns the view, for their twist is
+      // told by Safari alone)
+      const lie = (ev as unknown as { wheelDeltaX?: number }).wheelDeltaX ?? 0, notch = ev.shiftKey && !ev.deltaY && !!lie && lie % 120 === 0 && lie !== -3 * ev.deltaX
+      const e = notch ? { deltaX: 0, deltaY: ev.deltaX, deltaMode: ev.deltaMode, ctrlKey: ev.ctrlKey, clientX: ev.clientX, clientY: ev.clientY } as WheelEvent : ev
+      if (ev.shiftKey && !ev.ctrlKey && !this.hero && !this.eye.card && !notch && (ev.deltaX || Math.abs(ev.deltaY) < 90 && (ev as unknown as { wheelDeltaY?: number }).wheelDeltaY === -3 * ev.deltaY)) { this.eye.turn(-(Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY) * 0.12 * Math.PI / 180); return }
       // (a trackpad: two fingers spread or slide; a wheel: notches)
       const pinch = e.ctrlKey, own = (e as unknown as { wheelDeltaY?: number }).wheelDeltaY, now = performance.now()
       if (!pinch && (e.deltaX || (e.deltaMode === 0 && own === -3 * e.deltaY && Math.abs(e.deltaY) < 90))) this.fingersAt = now
