@@ -118,6 +118,8 @@ export class Room implements Link {
       const k = seat()
       if (this.code && k && this.tries++ < 20) { this.onNote('Connection lost, trying again', true); setTimeout(() => { if (!this.closed) this.ws = this.open({ t: 'again', ...k, have: this.got }) }, Math.min(4000, 500 * this.tries)) } else { this.closed = true; clearInterval(this.timer); this.onGone('The game server cannot be reached') }
     }
+    // (a line to a host's page stands before it is handed over)
+    if (ws.readyState === 1) queueMicrotask(() => ws.onopen?.())
     return ws
   }
   /** the state of a battle under way, piece by piece; whole, it begins there */
@@ -137,8 +139,8 @@ export class Room implements Link {
   }
   /** hands the battle as it stands here to one who comes back */
   private async give(q: number) {
-    const s = this.held ? null : this.onFetch(), at = this.got - this.turns.length, left = this.left
-    try { if (s) { const b = await pack(s.snap); this.tell({ t: 'state', q, at, left, sum: s.sum, size: b.length }); for (let i = 0; i < b.length; i += PART) if (this.ws.readyState === 1) this.ws.send(b.slice(i, i + PART)); return } } catch (e) { console.warn(e) }
+    const at = this.got - this.turns.length, left = this.left
+    try { const s = this.held ? null : this.onFetch(); if (s) { const b = await pack(s.snap); this.tell({ t: 'state', q, at, left, sum: s.sum, size: b.length }); for (let i = 0; i < b.length; i += PART) if (this.ws.readyState === 1) this.ws.send(b.slice(i, i + PART)); return } } catch (e) { console.warn(e) }
     this.tell({ t: 'state', q })
   }
   private hear(m: FromRoom) {

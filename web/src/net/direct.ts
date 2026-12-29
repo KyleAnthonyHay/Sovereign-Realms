@@ -27,6 +27,7 @@ class Peer implements Line {
   readyState = 0; binaryType = 'arraybuffer'
   onopen: (() => void) | null = null; onmessage: ((e: { data: unknown }) => void) | null = null; onclose: (() => void) | null = null
   readonly pc: RTCPeerConnection; private dc: RTCDataChannel; private queue: (string | Uint8Array<ArrayBuffer>)[] = []; private lost = 0
+  private shut = () => this.pc.close()
   constructor(by: RTCIceServer[]) {
     const pc = this.pc = new RTCPeerConnection({ iceServers: by }), dc = this.dc = pc.createDataChannel('game', { negotiated: true, id: 0 })
     dc.binaryType = 'arraybuffer'; dc.bufferedAmountLowThreshold = FULL / 2
@@ -34,6 +35,8 @@ class Peer implements Line {
     dc.onmessage = (e) => this.onmessage?.(e)
     dc.onbufferedamountlow = () => this.flush()
     dc.onclose = () => this.end()
+    // (a page that is shut says so: otherwise the others would learn it only when the line has been dead for a quarter of a minute)
+    addEventListener('pagehide', this.shut)
     // (before it has ever stood "failed" says only that the other has not begun; after, it may mend itself for a moment)
     pc.onconnectionstatechange = () => { clearTimeout(this.lost); if (pc.connectionState === 'closed') this.end(); else if (pc.connectionState === 'failed' && this.readyState === 1) this.lost = window.setTimeout(() => this.end(), 3000) }
   }
@@ -48,7 +51,7 @@ class Peer implements Line {
   private flush() { try { while (this.queue.length && this.dc.readyState === 'open' && this.dc.bufferedAmount < FULL) { const m = this.queue.shift()!; if (typeof m === 'string') this.dc.send(m); else this.dc.send(m) } } catch { this.end() } }
   /** what was said last still goes out */
   close() { this.flush(); this.dc.close(); setTimeout(() => this.pc.close(), 1500); this.end() }
-  private end() { if (this.readyState === 3) return; this.readyState = 3; clearTimeout(this.lost); this.queue = []; setTimeout(() => this.pc.close(), 1500); this.onclose?.() }
+  private end() { if (this.readyState === 3) return; this.readyState = 3; clearTimeout(this.lost); this.queue = []; removeEventListener('pagehide', this.shut); setTimeout(() => this.pc.close(), 1500); this.onclose?.() }
 }
 
 export type Stand = 'ready' | 'joining' | 'open' | 'failed'

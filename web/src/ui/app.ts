@@ -12,8 +12,9 @@ export const canInstall = () => !!asks
 export async function install(): Promise<boolean> { const a = asks; asks = null; if (!a) return false; try { return (await a.prompt()).outcome === 'accepted' } catch { return false } finally { app.onOffer() } }
 
 const shown = (m: string) => matchMedia(`(display-mode: ${m})`).matches
+/** in a window of its own, without tabs */
 // (asked at once: once the page itself is in full screen every window says "fullscreen")
-const apart = !document.fullscreenElement && (shown('standalone') || shown('minimal-ui') || shown('window-controls-overlay') || shown('fullscreen'))
+export const apart = !document.fullscreenElement && (shown('standalone') || shown('minimal-ui') || shown('window-controls-overlay') || shown('fullscreen'))
 /** may the page shut its window? What a script opened, and what has been nowhere else (HTML: "script-closable") */
 export const canQuit = () => !!window.opener || history.length === 1
 export function quitGame(cannot: () => void) { window.close(); setTimeout(cannot, 600) }

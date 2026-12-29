@@ -16,7 +16,7 @@ const copier = (t: string, what: () => string, cls = '') => { const b = big(t, (
 function helper(on: () => void) {
   const f = h('input.field.stun', { value: kept(), placeholder: 'none', spellcheck: false, 'aria-label': 'Address helper', onkeydown: (e: Event) => { if ((e as KeyboardEvent).key === 'Enter') { e.stopPropagation(); (e.target as HTMLElement).blur() } }, onchange: () => { keep(f.value.trim()); on() } }) as HTMLInputElement
   const put = (v: string) => { f.value = v; keep(v); on() }
-  return { put, rows: [h('div.lab', null, 'Over the internet: an address helper (STUN), like stun:host:3478'), f, h('div.hintline', null, 'Players of one network need none. Over the internet two browsers find each other only if both name one; it gets to know their addresses, so the game asks none by itself. Behind some routers only a relay of your own (turn:name:password@host) helps: host a match by its code then.')] }
+  return { put, rows: [h('div.lab', null, 'Over the internet: an address helper (STUN), like stun:host:3478'), f, h('div.hintline', null, 'Players of one network need none. Over the internet two browsers find each other only if both name one; it gets to know their addresses, so the game asks none by itself. Behind some routers only a relay of your own (turn:name:password@host) helps, or a match hosted by its code.')] }
 }
 
 /** the host: one invite for one friend. `done`: he is in */
