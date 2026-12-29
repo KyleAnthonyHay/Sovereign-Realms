@@ -119,7 +119,7 @@ input[type=range] { width: 100%; accent-color: var(--gold) }
 .load { position: fixed; inset: 0; background: rgb(11, 18, 32); display: grid; place-items: center; transition: opacity .7s; z-index: 5 } .load.gone { opacity: 0; pointer-events: none } .load > div { display: grid; justify-items: center; gap: 22px } .load img { width: min(560px, 80vw) } .load .bar { width: 260px; height: 5px } .load .bar i { background: var(--gold) } .load p { color: var(--soft) }
 .stats { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums } .stats td, .stats th { padding: 7px 4px; text-align: right; border-bottom: 1px solid rgba(255, 255, 255, .07) } .stats th:first-child, .stats td:first-child { text-align: left; color: var(--soft); font-weight: 400 }
 .fps { position: absolute; left: 10px; top: 8px; font: 11px monospace; color: #9f9; text-shadow: 0 1px 2px #000; white-space: pre; pointer-events: none !important }
-.tip { position: absolute; padding: 5px 9px; font-size: 12px; pointer-events: none !important; white-space: nowrap; transform: translate(16px, 14px) }
+.tip { position: absolute; padding: 5px 9px; font-size: 12px; pointer-events: none !important; white-space: pre; transform: translate(16px, 14px) }
 [hidden] { display: none !important }
 @container (max-width: 1420px) { .hcall { left: 0; top: -50px } .hmount ~ .hrow .hcall { top: -50px } .hsys:not(.low) { bottom: 110px } }
 @media (max-width: 1500px) { .top .c { padding: 0 10px } }

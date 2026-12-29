@@ -20,4 +20,10 @@ export function portrait(i: number, px = 56) { return h('i.pt', { style: `width:
 export const I = { coin: 0, food: 1, pop: 2, shield: 3, bow: 4, farm: 5, mine: 6, tower: 7, line: 8, aggressive: 12, defensive: 13, hold: 14, stop: 15, swords: 16, fire: 17, skull: 18, done: 19, wave: 20, houses: 21, info: 22, clock: 23, pause: 24, help: 25, flag: 26, castle: 27, down: 28, up: 29, crown: 30, cancel: 31, check: 34, vein: 35, hammer: 38, patrol: 39, disband: 40, builder: 45, spy: 48 }
 export const set = (e: Element, t: string) => { if (e.textContent !== t) e.textContent = t }
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+/** to the clipboard; a page that came by plain http (an address in the house) has only the old way */
+export async function copied(t: string): Promise<boolean> {
+  try { if (navigator.clipboard) { await navigator.clipboard.writeText(t); return true } } catch { /* the old way */ }
+  const e = h('textarea', { value: t, style: 'position:fixed;opacity:0' }) as HTMLTextAreaElement; document.body.append(e); e.select()
+  try { return document.execCommand('copy') } catch { return false } finally { e.remove() }
+}
 export const asset = (f: string) => U + f

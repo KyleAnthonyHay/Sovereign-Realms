@@ -42,7 +42,9 @@ import { DT, World, type Event, type Building, type Unit } from './sim/world.ts'
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
 export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; music: number; musicSelect: boolean; song: number; edge: boolean; scale: number;
   /** the player's own scale of the panels (scale: that times the window's), and Graphics: Smart, or a fixed tier */
-  size: number; gfx: 'smart' | 'low' | 'medium' | 'high'; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number }
+  size: number; gfx: 'smart' | 'low' | 'medium' | 'high'; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number
+  /** the share of the picture's points a fixed tier draws (Smart has its own) */
+  share: number }
 type Mode = 'attack' | 'patrol' | 'guard' | 'unload' | 'retreat' | 'ground' | null
 /** how an order is given: after the last one, at the ground itself, at a walk */
 interface How { add?: boolean; spot?: boolean; walk?: boolean }
@@ -157,7 +159,7 @@ export class Game {
   /** its state was put back as it was; else it is run again from its beginning */
   private there = false
 
-  constructor(a: Assets, view: View, sound: Sound, set: Settings, over: HTMLCanvasElement, link: Link, setup: Setup, back: Kept | null = null, state: Snap | null = null) {
+  constructor(a: Assets, view: View, sound: Sound, set: Settings, over: HTMLCanvasElement, link: Link, setup: Setup, back: Kept | null = null, state: Snap | null = null, sent = 0) {
     this.back = back; this.there = !!state
     this.view = view; this.sound = sound; this.set = set
     view.scenery.felling.thud = (x, y) => { if (this.world.sight[this.team][this.world.seeCell(x, y)] === 1) this.sound.at('collapse', x, y, 0.22, 1, 50) }
@@ -170,6 +172,8 @@ export class Game {
     this.over2d = over.getContext('2d')!; this.plans = new Plans(this); this.sites = new Sites(this); this.sides = new Sides(this)
     this.eye.roof = (x, y) => { let z = -1; for (const b of this.world.buildings) if (b.kind !== 'mine' && b.known[this.team] && Math.abs(b.cx - x) < 40 && Math.abs(b.cy - y) < 40 && this.world.gapTo(b, x, y) <= 0) z = Math.max(z, b.z + BUILDINGS[b.kind].h * Math.max(0.1, b.built)); return z }
     view.fresh(this.world)
+    // (back in a match: the battle as it stands at another player's, but not what he has seen of it)
+    if (state && !back) { const { w, o, ais } = this.roots; put(state, { w, o, ais }); if (sum(w) !== sent) throw new Error('the state is not whole'); w.events.length = 0; view.changed(w); const c = this.king ?? this.realm.castle; if (c) this.eye.go('cx' in c ? c.cx : c.x, 'cy' in c ? c.cy : c.y, true); return }
     if (state) { put(state, this.roots, back!.age !== RULES_AGE); if (back!.age === RULES_AGE && sum(this.world) !== back!.sum) throw new Error('the kept state is not whole'); view.changed(this.world); return }
     const k = this.king
     if (k) this.eye.go(k.x, k.y, true)
@@ -289,7 +293,7 @@ export class Game {
     this.ping(x, y, [0.55, 0.8, 1]); this.sound.play('order', 0.45)
   }
   unload(s: Ship) { if (!s.landed) { this.try('Land it first'); return } this.mode = this.mode === 'unload' ? null : 'unload' }
-  launch(k: ShipKind) { if (this.try(this.world.fleet.canBuy(this.team, k))) { this.do({ c: 'launch', k }); this.sound.play('click', 0.6) } }
+  launch(k: ShipKind) { const no = this.world.fleet.canBuy(this.team, k); if (this.try(no && !/enough/.test(no) ? `No ship bought: ${no.toLowerCase()}` : no)) { this.do({ c: 'launch', k }); this.sound.play('click', 0.6) } }
   mend(s: Ship) { if (this.try(this.world.fleet.canMend(s))) { this.do({ c: 'mend', s: s.id }); this.sound.play('click', 0.6) } }
   /** K, twice: the chosen are let go for good */
   dismiss() {
@@ -728,6 +732,8 @@ export class Game {
   get keeps() { return this.link instanceof Solo && !this.back && this.world.over < 0 && this.world.tick >= 100 }
   /** the whole state as it is now */
   get state(): Snap { return take(this.roots) }
+  /** the battle for another player who comes back to it */
+  get shared() { const { w, o, ais } = this.roots; return { snap: take({ w, o, ais }), sum: sum(w) } }
   /** this battle, to be kept, but for its state: null if it cannot be */
   kept(id: string): Kept | null {
     const w = this.world, l = this.link, e = this.eye

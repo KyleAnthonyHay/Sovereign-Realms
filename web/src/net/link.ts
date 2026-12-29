@@ -1,6 +1,7 @@
 // Where the steps of a battle come from: this browser alone, or a room shared with others.
 import type { Difficulty, Mode } from '../core/rules.ts'
 import type { Cmd } from './orders.ts'
+import { pack, unpack, type Snap } from './snapshot.ts'
 import { VERSION } from './version.ts'
 
 export interface Player { id: number; name: string; side: 0 | 1; here: boolean; host: boolean }
@@ -49,9 +50,16 @@ export class Solo implements Link {
 
 export interface Lobby { code: string; players: Player[]; difficulty: Difficulty; map: string; started: boolean; you: number; mode?: Mode; fog?: boolean
   /** which Temple is whose is drawn by lot when it begins */
-  random?: boolean }
+  random?: boolean
+  /** the server's own address in the house's network, for a host who reached it as localhost */
+  near?: string }
+/** a battle's state on its way to one who comes back: turns given to it (the last with `left` steps to go), its sum, and how many bytes follow */
+export interface Meta { at: number; left: number; sum: number; size: number }
+export interface Shared { snap: Snap; sum: number }
+/** a message on the wire is at most 64 kB (server/server.ts) */
+const PART = 48 * 1024
 type FromRoom =
-  | { t: 'lobby'; lobby: Lobby; key: string } | { t: 'start'; setup: Setup; log?: [number, Given][]; turn?: number; key?: string; code?: string } | { t: 'turn'; n: number; g?: Given }
+  | { t: 'lobby'; lobby: Lobby; key: string } | { t: 'start'; setup: Setup; log?: [number, Given][]; turn?: number; key?: string; code?: string; state?: Meta } | { t: 'fetch'; q: number } | { t: 'turn'; n: number; g?: Given }
   | { t: 'pause'; on: boolean; by: string } | { t: 'left' | 'back'; name: string; id: number; left?: boolean } | { t: 'apart' } | { t: 'no'; why: string } | { t: 'pong'; at: number } | { t: 'song'; n: number; ago: number }
 
 /** a room on the server: orders go up, turns come down */
@@ -72,8 +80,16 @@ export class Room implements Link {
   private closed = false
   private tries = 0
   private url: string
+  /** the state that is coming in, and whether to do without: then the battle is run again from its beginning */
+  private coming: { setup: Setup; meta: Meta; parts: Uint8Array[]; got: number } | null = null
+  private plain = false
+  /** a state has been put in the place of the battle he had: no turn is given until the new one stands (stands()) */
+  private held = false
+  stands() { this.held = false }
   onLobby: (l: Lobby) => void = () => {}
-  onStart: (s: Setup) => void = () => {}
+  onStart: (s: Setup, state?: Shared) => void = () => {}
+  /** another player comes back and needs the battle as it is now; null: there is none here */
+  onFetch: () => Shared | null = () => null
   onNote: (text: string, bad: boolean) => void = () => {}
   onPause: (on: boolean, by: string) => void = () => {}
   onGone: (why: string) => void = () => {}
@@ -89,15 +105,31 @@ export class Room implements Link {
     this.timer = setInterval(() => { this.tell({ t: 'ping', at: performance.now() }) }, 2000)
   }
   private open(hello: object) {
-    const ws = new WebSocket(this.url)
-    ws.onopen = () => { this.tries = 0; ws.send(JSON.stringify({ ...hello, v: VERSION })) }
-    ws.onmessage = (e) => this.hear(JSON.parse(e.data as string) as FromRoom)
+    const ws = new WebSocket(this.url); ws.binaryType = 'arraybuffer'; this.coming = null
+    ws.onopen = () => { this.tries = 0; ws.send(JSON.stringify({ ...hello, v: VERSION, ...(this.plain ? { plain: true } : {}) })) }
+    ws.onmessage = (e) => { if (typeof e.data === 'string') this.hear(JSON.parse(e.data) as FromRoom); else this.part(new Uint8Array(e.data as ArrayBuffer)) }
     ws.onclose = () => {
       if (this.closed) return
       const k = seat()
       if (this.code && k && this.tries++ < 20) { this.onNote('Connection lost, trying again', true); setTimeout(() => { if (!this.closed) this.ws = this.open({ t: 'again', ...k, have: this.got }) }, Math.min(4000, 500 * this.tries)) } else { this.closed = true; clearInterval(this.timer); this.onGone('The game server cannot be reached') }
     }
     return ws
+  }
+  /** the state of a battle under way, piece by piece; whole, it begins there */
+  private part(b: Uint8Array) {
+    const c = this.coming; if (!c) return
+    c.parts.push(b); c.got += b.length; if (c.got < c.meta.size) return
+    this.coming = null
+    const all = new Uint8Array(c.got); let at = 0; for (const p of c.parts) { all.set(p, at); at += p.length }
+    void unpack(all).then((snap) => { if (!this.closed) this.onStart(c.setup, { snap, sum: c.meta.sum }) }, (e) => { console.warn(e); this.anew() })
+  }
+  /** the state did not do: once more, this time by every order since the beginning */
+  anew() { if (this.closed || this.plain) return; this.plain = true; this.held = false; this.got = this.left = 0; this.turns = []; this.ws.close() }
+  /** hands the battle as it stands here to one who comes back */
+  private async give(q: number) {
+    const s = this.held ? null : this.onFetch(), at = this.got - this.turns.length, left = this.left
+    try { if (s) { const b = await pack(s.snap); this.tell({ t: 'state', q, at, left, sum: s.sum, size: b.length }); for (let i = 0; i < b.length; i += PART) if (this.ws.readyState === 1) this.ws.send(b.slice(i, i + PART)); return } } catch (e) { console.warn(e) }
+    this.tell({ t: 'state', q })
   }
   private hear(m: FromRoom) {
     switch (m.t) {
@@ -106,10 +138,12 @@ export class Room implements Link {
         // (turns with no orders are left out of the log)
         this.me = m.setup.you; if (m.key && m.code) { this.code = m.code; keepSeat(m.code, m.key) }
         try { localStorage.setItem('sr-last', JSON.stringify(seat())) } catch { /* private window */ }
+        if (m.state) { this.turns = []; this.got = m.state.at; this.left = m.state.left; this.held = true; this.coming = { setup: m.setup, meta: m.state, parts: [], got: 0 } }
         const fresh = this.got === 0
         if (m.turn !== undefined) { const log = new Map(m.log); for (let n = this.got; n < m.turn; n++) this.turns.push(log.get(n) ?? []); this.got = m.turn }
-        this.many = m.setup.players.length > 2; if (fresh) this.onStart(m.setup); break
+        this.many = m.setup.players.length > 2; if (fresh && !m.state) this.onStart(m.setup); break
       }
+      case 'fetch': void this.give(m.q); break
       case 'turn': if (m.n === this.got) { this.turns.push(m.g ?? []); this.got++ } break
       case 'pause': this.paused = m.on; this.onPause(m.on, m.by); break
       case 'left': this.away.set(m.id, { name: m.name, left: !!m.left }); this.onNote(`${this.who(m.name)} has ${m.left ? 'left the match' : 'disconnected'}: they can rejoin with ${this.code}`, true); this.onAway(); break
@@ -125,8 +159,9 @@ export class Room implements Link {
   many = false
   tell(m: object) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify(m)) }
   send(c: Cmd) { if (!this.out.length) queueMicrotask(() => { this.tell({ t: 'do', cmds: this.out }); this.out = [] }); this.out.push(c) }
-  get behind() { return Math.max(0, this.turns.length - 1) }
+  get behind() { return this.held ? 0 : Math.max(0, this.turns.length - 1) }
   next(): Given | null {
+    if (this.held) return null
     if (this.left > 0) { this.left--; return [] }
     const g = this.turns.shift()
     if (!g) return null

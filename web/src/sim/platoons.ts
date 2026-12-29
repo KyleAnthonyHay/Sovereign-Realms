@@ -29,6 +29,8 @@ export class Platoons {
   private hero(u: Unit) { return u.kind === 'king' || u.kind === 'jonathan' }
   members(team: number, n: number) { const out: Unit[] = []; if (n > 0) for (const u of this.w.units) if (u.platoon === n && u.team === team && !u.dead) out.push(u); return out }
   leader(team: number, n: number): Unit | null { const l = this.w.unit(this.of[team][n]?.leader ?? 0); return l && l.team === team && l.platoon === n ? l : null }
+  /** the first of these who leads a platoon */
+  leaderOf(us: Unit[]) { return us.find((u) => this.leads(u)) ?? null }
   leads(u: Unit) { return u.platoon > 0 && u.platoon <= PLATOONS && this.of[u.team][u.platoon].leader === u.id }
   /** the platoon these all belong to, or 0 */
   common(us: Unit[]) { const n = us[0]?.platoon ?? 0; return n > 0 && us.every((u) => u.platoon === n) ? n : 0 }

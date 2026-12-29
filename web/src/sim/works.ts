@@ -157,7 +157,7 @@ export class Works {
     if (site) { w.give(u, { t: 'build', id: site.id }); return }
     const to = b.rally ?? this.clearing(b, b.hx + f.x * 5, b.hy + f.y * 5), room = u.r.siege ? 2.6 : 1, back = (Math.floor(n / 5) % 3) * 1.3 * room, side = ((n % 5) - 2) * 1.25 * room
     const x = to.x + f.x * back - f.y * side, y = to.y + f.y * back + f.x * side, at = b.rally ? { x, y } : this.clearing(b, x, y)
-    w.move([u], at.x, at.y, false, false, face)
+    w.move([u], at.x, at.y, false, false, face, 0, true, true)
   }
 
   /** the open ground nearest to a point before a building: on no other's plot, and on its own level (not at the foot of the cliff it stands on) */

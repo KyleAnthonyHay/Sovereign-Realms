@@ -51,7 +51,7 @@ export function upgradeButton(g: Game, b: Building, live: Live, cost: Cost): HTM
 /** the second line of its card: whose, which level, how many it houses, how badly hurt */
 export function underName(g: Game, b: Building): string {
   const L = g.world.level(b), r = BUILDINGS[b.kind], own = b.team === g.team
-  return [own ? 'Your kingdom' : 'Enemy kingdom', ...(r.levels.length > 1 ? [`level ${b.level} of ${r.levels.length}`] : []), ...(own && L.housing ? [`houses ${L.housing}`] : []), ...(b.hp < g.world.maxHp(b) * 0.5 ? ['badly damaged'] : [])].join('  ·  ')
+  return [own ? (g.team === g.sides.home ? 'Your kingdom' : 'Enemy kingdom  ·  yours to command (dev)') : 'Enemy kingdom', ...(r.levels.length > 1 ? [`level ${b.level} of ${r.levels.length}`] : []), ...(own && L.housing ? [`houses ${L.housing}`] : []), ...(b.hp < g.world.maxHp(b) * 0.5 ? ['badly damaged'] : [])].join('  ·  ')
 }
 /** what it is at, by its kind: the next harvest, how full the stores are, who stands on the lookout, the engine */
 export function workOf(g: Game, b: Building, live: Live): HTMLElement | null {
@@ -65,7 +65,8 @@ export function workOf(g: Game, b: Building, live: Live): HTMLElement | null {
     const gold = b.kind === 'treasury', i = h('i'), t = line(); live.push(() => { const a = gold ? R.gold : R.food, c = gold ? R.goldCap : R.foodCap; i.style.width = `${Math.min(1, a / c) * 100}%`; i.style.background = 'var(--gold)'; set(t, `Kingdom: ${num(a)} / ${num(c)}`); t.classList.toggle('amber', a >= c - 0.5) })
     out.push(h('div.wl', null, icon(gold ? I.coin : I.food, 16), `Holds ${num(L.storage!)} ${gold ? 'gold' : 'food'}`), t, h('div.bar', null, i))
   } else if (b.kind === 'tower') {
-    const t = line(); live.push(() => set(t, `Level ${b.level}: ${L.dmg} damage every ${L.every} s  ·  archers ${b.guards.length} / ${b.level}${b.guards.length < b.level ? ` (next in ${Math.ceil(b.restock)} s)` : ''}`))
+    const t = line(); if (own) live.push(() => { const s = `Lookout  ·  ${b.guards.length} of ${b.level} posts manned\nThe tower's own archers (one per level, 3 at most) stay up there: free, and replaced when they fall.\nUpgrade the tower (U) for one more archer up there.\nTrained archers cannot be sent up.`; if (t.title !== s && t.dataset.tip !== s) t.title = s })
+    live.push(() => set(t, `Level ${b.level}: ${L.dmg} damage every ${L.every} s  ·  archers ${b.guards.length} / ${b.level}${b.guards.length < b.level ? ` (next in ${Math.ceil(b.restock)} s)` : ''}`))
     out.push(t, h('div.wl', null, `Base reach ${Math.round(L.range!)} m (+30% max downhill)`), own && b.level < 3 ? h('div.wl', null, 'Upgrades add archers') : null)
   } else if (b.kind === 'cattower') {
     const t = line(); live.push(() => set(t, `Burning boulders: ${L.dmg} in a ${STONE.towerBlast} m blast every ${L.every} s   ·   ${b.mending ? 'out of action' : b.wind > 0 ? 'winding down' : b.cool > 0.3 ? 'reloading' : b.target || b.aim ? 'taking aim' : 'ready, no foe in reach'}`))

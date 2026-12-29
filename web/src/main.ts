@@ -5,7 +5,7 @@ import { Sound } from './core/audio.ts'
 import { DIFFICULTY, type Difficulty, type Mode } from './core/rules.ts'
 import { Game, type Settings } from './game.ts'
 import { ANGLES, Eye, type Angle } from './input/camera.ts'
-import { Room, Solo, lastSeat, seat, serverUrl, type Lobby, type Setup } from './net/link.ts'
+import { Room, Solo, lastSeat, seat, serverUrl, type Lobby, type Setup, type Shared } from './net/link.ts'
 import { ME } from './core/me.ts'
 import { AUTO, QUICK, RULES_AGE, drop, keep, kept as keptBattles, problem, type Kept } from './core/saves.ts'
 import { unpack, type Snap } from './net/snapshot.ts'
@@ -13,7 +13,7 @@ import { G } from './render/shade.ts'
 import { RUNGS, Smart } from './render/smart.ts'
 import { View, type Quality } from './render/view.ts'
 import { World } from './sim/world.ts'
-import { I, asset, clock, h, icon } from './ui/dom.ts'
+import { I, asset, clock, copied, h, icon } from './ui/dom.ts'
 import { Hud } from './ui/hud.ts'
 import { Loading } from './ui/loading.ts'
 import { mapView } from './ui/mapview.ts'
@@ -30,7 +30,7 @@ const run = new Loading()
 // (the test scripts of web/.tmp play at once: they find no run, and no waiting for Enter)
 const hasty = import.meta.env.DEV && navigator.webdriver && !new URLSearchParams(location.search).has('run')
 
-const DEFAULTS: Settings = { quality: 'high', master: 1, sfx: 1, ambience: 1, music: 0.5, musicSelect: false, song: 0, edge: true, scale: 1, size: 1, gfx: 'smart', bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0 }
+const DEFAULTS: Settings = { quality: 'high', master: 1, sfx: 1, ambience: 1, music: 0.5, musicSelect: false, song: 0, edge: true, scale: 1, size: 1, gfx: 'smart', bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0, share: 1 }
 new Tips(ui)
 let kept: Partial<Settings> = {}
 try { kept = JSON.parse(localStorage.getItem('sr-settings') ?? '{}') as Partial<Settings> } catch { /* a fresh start */ }
@@ -49,7 +49,7 @@ function guessQuality(gl: THREE.WebGLRenderer): Quality {
   if (cores <= 4 || mem <= 4) return 'medium'
   return 'high'
 }
-const INVERT = ['Off', 'Left / right', 'Up / down', 'Both'] as const
+const SHARES = [0.5, 0.6, 0.75, 0.85, 1], INVERT = ['Off', 'Left / right', 'Up / down', 'Both'] as const
 const sound = new Sound()
 const save = () => { try { localStorage.setItem('sr-settings', JSON.stringify(set)) } catch { /* private window */ } apply() }
 /** the panels grow and shrink with the window, as the original's (never under 0.8), times the player's own scale */
@@ -69,7 +69,7 @@ async function begin() {
   const view = new View(gl, a, set.quality); view.adaptive = false
   let rungs: [number, number] | null = null; try { const r = JSON.parse(localStorage.getItem('sr-smart') ?? 'null') as unknown; if (Array.isArray(r) && r.length === 2 && r.every((x) => Number.isInteger(x) && x >= 0 && x < RUNGS.length)) rungs = r as [number, number] } catch { /* a fresh start */ }
   const smart = new Smart(guess, rungs, (q, share) => { set.quality = q; view.at(q, share) })
-  const graphics = () => { if (set.gfx === 'smart') { if (!hasty) smart.put() } else { set.quality = set.gfx; view.at(set.gfx, 1) } }
+  const graphics = () => { if (set.gfx === 'smart') { if (!hasty) smart.put() } else { set.quality = set.gfx; view.at(set.gfx, SHARES.includes(set.share) ? set.share : 1) } }
   graphics()
   // Release one-shot raw buffers already unpacked into Scenery and Rocks to lower JS heap.
   a.scatter = new Uint8Array(0); a.rock.bytes = new Uint8Array(0)
@@ -154,7 +154,7 @@ async function begin() {
   }
   const enter = (r: Room) => {
     room = r
-    r.onLobby = lobby; r.onStart = (s) => void launch(s, r); r.onSong = (song, ago) => sound.music.net({ song, ago })
+    r.onLobby = lobby; r.onStart = (s, state) => void launch(s, r, state); r.onFetch = () => game?.link === r ? game.shared : null; r.onSong = (song, ago) => sound.music.net({ song, ago })
     // (after the end one may go on watching; else the match is over for him too)
     r.onGone = (why) => { room = null; if (game && game.world.over >= 0) game.note(why, 26); else if (game) { game.note(why, 31, true); game.paused = true; setTimeout(() => { quit(); many(why) }, 2500) } else many(why) }
     r.onNote = (t, bad) => game?.note(t, bad ? 31 : 27, bad)
@@ -168,14 +168,15 @@ async function begin() {
   }
   const lobby = (l: Lobby) => {
     if (game) return
-    const me = l.players.find((p) => p.id === l.you)!, boss = me.host, link = `${location.origin}${location.pathname}#${l.code}`
+    const me = l.players.find((p) => p.id === l.you)!, boss = me.host, here = /^(localhost|127\.|\[::1\])/.test(location.host) && import.meta.env.PROD && l.near ? l.near + '/' : location.origin + location.pathname, link = `${here}#${l.code}`
     const side = (s: 0 | 1, t: string) => { const ps = l.players.filter((p) => p.side === s); return h('button.side' + (me.side === s ? '.on' : ''), { onclick: () => room?.tell({ t: 'side', side: s }) }, h('b', null, t), ...(ps.length ? ps.map((p) => h('div' + (p.here ? '' : '.soft'), null, p.name + (p.host ? ' (host)' : '') + (p === me && !p.host ? ' (you)' : ''))) : [h('div.soft', null, `${DIFFICULTY[l.difficulty]} commander`)])) }
-    const copy = big('Copy link', () => { void navigator.clipboard?.writeText(link).then(() => { copy.textContent = 'Copied' }) })
+    const copy = big('Copy link', () => { void copied(link).then((ok) => { copy.textContent = ok ? 'Copied' : 'Not copied'; if (!ok) prompt('The link to this match', link) }) })
     const alone = l.players.every((p) => p.side === me.side)
     const drawn = l.random ?? true
     const mySide = boss ? seg([['r', 'Random'], [0, 'North'], [1, 'South']] as const, drawn ? 'r' : me.side, (v) => { if (v === 'r') room?.tell({ t: 'random', on: true }); else { room?.tell({ t: 'random', on: false }); room?.tell({ t: 'side', side: v, all: true }) } }) : null
     const out = () => { room?.leave(); room = null; title() }
     open(veil([h('div.sheet.panel', null, h('h2', null, 'Match code ', h('span.codeb', null, l.code)), h('div.row', { style: 'align-items:center;margin-bottom:14px' }, h('p.soft', { style: 'flex:1' }, 'Friends join with this code or the link. Players on one side share a realm; an empty side is led by the commander.'), copy),
+      here === location.origin + location.pathname ? null : h('p.kept1', null, `In the same network they open ${here}`),
       mySide ? h('div.lab', null, 'Your side') : null, mySide, h('div.sides', { style: 'margin-top:10px' }, side(0, drawn ? 'First side' : 'North Temple'), side(1, drawn ? 'Second side' : 'South Temple')), drawn ? h('div.hintline', null, 'Which side gets the north is drawn by lot when it begins.') : null,
       h('div.lab', null, 'Match'), modes(l.mode ?? 'normal', boss), h('div.lab', null, 'Fog of war'), boss ? seg(ON, l.fog ?? true, (v) => room?.tell({ t: 'mode', fog: v })) : h('div.wide', { style: 'margin-top:0;opacity:.7' }, `${l.fog ?? true ? 'On' : 'Off'}  (the host decides)`),
       alone ? h('div.lab', null, 'Enemy commander') : null, alone ? seg(DIFFICULTY.map((n, i) => [i as Difficulty, n] as const), l.difficulty, (v) => room?.tell({ t: 'level', difficulty: v }), !boss) : null,
@@ -200,11 +201,14 @@ async function begin() {
     const snd = soundSettings(sound, set, save, () => sound.play('click', 0.4))
     const slide = (k: 'size' | 'look', t: string, lo = 0, hi = 1) => { const n = h('span'), say = () => { n.textContent = `${Math.round(set[k] * 100)}%` }; say(); return [h('div.lab', { style: 'display:flex;justify-content:space-between' }, t, n), h('input', { type: 'range', min: String(lo), max: String(hi), step: '0.05', value: String(set[k]), 'aria-label': t, oninput: (e: Event) => { set[k] = +(e.target as HTMLInputElement).value; say(); if (k !== 'size') save() }, onchange: save })] }
     const yes = (k: 'edge' | 'bars' | 'night', t: string) => [h('div.lab', null, t), seg([[true, 'On'], [false, 'Off']] as const, set[k], (v) => { set[k] = v; save() })]
-    const now = h('span'), says = () => { now.textContent = set.gfx === 'smart' ? `now ${smart.summary}` : '' }; says(); smart.told = () => { if (now.isConnected) says() }
+    const now = h('span'), says = () => { now.textContent = set.gfx === 'smart' ? `now ${smart.summary}` : ''; drawRes() }, res = h('div')
+    // (a page cannot set the monitor's own mode: the picture is drawn with fewer points, the panels stay sharp)
+    const drawRes = () => { const s = set.gfx === 'smart', i = Math.max(0, SHARES.indexOf(set.share)), step = (d: number) => h('button', { disabled: s || !SHARES[i + d], style: 'flex:0 0 38px', 'aria-label': d < 0 ? 'Smaller' : 'Larger', onclick: () => { set.share = SHARES[i + d]; graphics(); save(); click(); drawRes() } }, d < 0 ? '<' : '>'); res.replaceChildren(h('div.seg', { title: 'How many points the picture is drawn with. The panels stay sharp.' }, step(-1), h('button', { disabled: true }, `${cv.width} x ${cv.height}${s ? '  (Smart)' : ''}`), step(1))) }
+    says(); smart.told = () => { if (now.isConnected) says() }
     const head = (t: string) => h('h4.sec', null, t), mode = h('div')
     const drawMode = () => mode.replaceChildren(seg([[false, 'Window'], [true, 'Full screen']] as const, isFull(), (v) => { void full(v) }, !canFull())); drawMode(); const heard = () => { if (mode.isConnected) drawMode(); else document.removeEventListener('fullscreenchange', heard) }; document.addEventListener('fullscreenchange', heard)
     open(veil([h('div.duo', null, h('div.sheet.panel.opts', null, h('div.oh', null, h('h2', null, 'Settings'), tabs(0, back)), h('div.ocols', null,
-      h('div', null, head('SOUND'), ...snd.rows, head('GRAPHICS'), h('div.lab', { style: 'display:flex;justify-content:space-between' }, 'Graphics', now), seg([['smart', 'Smart'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] as const, set.gfx, (v: Settings['gfx']) => { set.gfx = v; graphics(); save(); says() }), h('div.lab', null, 'Display mode'), mode, h('div.hintline', null, keepsKeys() ? 'In full screen Ctrl + 1 to 6, Ctrl + W and Esc belong to the game (hold Esc to come back).' : 'This browser keeps Ctrl + 1 to 6 for itself: Shift or Alt + 1 to 6 do the same.'), ...slide('size', 'Interface scale', 0.8, 1.4)),
+      h('div', null, head('SOUND'), ...snd.rows, head('GRAPHICS'), h('div.lab', { style: 'display:flex;justify-content:space-between' }, 'Graphics', now), seg([['smart', 'Smart'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] as const, set.gfx, (v: Settings['gfx']) => { set.gfx = v; graphics(); save(); says() }), h('div.lab', null, 'Display mode'), mode, h('div.hintline', null, keepsKeys() ? 'In full screen Ctrl + 1 to 6, Ctrl + W and Esc belong to the game (hold Esc to come back).' : 'This browser keeps Ctrl + 1 to 6 for itself: Shift or Alt + 1 to 6 do the same.'), h('div.lab', null, 'Resolution'), res, ...slide('size', 'Interface scale', 0.8, 1.4)),
       h('div', null, head('GAMEPLAY'), ...devRow(), ...fogRow(), ...yes('night', 'Day and night'), ...yes('bars', 'Health bars on every hurt troop'), head('CAMERA'), h('div.lab', null, 'Camera angle   (V)'), seg(ANGLES.map((t, i) => [i as Angle, t] as const), set.angle, (v) => { set.angle = v; save() }), ...slide('look', 'Mouse sensitivity   (L)', 0.1, 2), h('div.lab', null, 'Invert look   (I)'), seg(INVERT.map((t, i) => [i, t] as const), set.invert, (v) => { set.invert = v; save() }), h('div.lab', null, 'First-person view'), seg([['wide', 'Wide'], ['medium', 'Medium']] as const, set.lens, (v) => { set.lens = v; save() }), ...yes('edge', 'Move the view at the screen\'s edge'))),
       h('div.foot', null, big('Done', back, '.go'))), snd.panel)]), back)
   }
@@ -287,15 +291,20 @@ async function begin() {
   const breath = () => new Promise((r) => setTimeout(r, 60))
   /** all is ready: a battle alone stands still until Enter is pressed (nothing of this goes into its log) */
   const hold = async (g: Game) => { if (!run.up) return; g.paused = true; await breath(); await run.ready(true); if (game === g) { g.paused = false; if (g.hero) g.led.lock() } }
-  const launch = async (s: Setup, r: Room | null) => { if (hasty) { start(s, r); return } run.show(); await breath(); start(s, r); if (r) { await breath(); await run.ready(false) } else await hold(game!) }
+  const launch = async (s: Setup, r: Room | null, state?: Shared) => {
+    if (r && state) { if (!hasty) { run.show(); await breath() } try { start(s, r, null, state.snap, state.sum); r.stands() } catch (e) { console.warn('the state cannot be put back:', e); r.anew(); return } void run.ready(false); return }
+    if (hasty) { start(s, r); return } run.show(); await breath(); start(s, r); if (r) { await breath(); await run.ready(false) } else await hold(game!)
+  }
   const leave = async () => { if (!hasty) { run.show(); await breath() } quit(); title(); await run.ready(false) }
-  const start = (s: Setup, r: Room | null, b: Kept | null = null, state: Snap | null = null) => {
+  const start = (s: Setup, r: Room | null, b: Kept | null = null, state: Snap | null = null, sent = 0) => {
     if (game) quit()
     open(null); G.uSightOn.value = 1
-    const g = new Game(a, view, sound, set, over, r ?? new Solo(b ? { log: b.log, steps: b.steps } : undefined, !!state), s, b, state)
+    const g = new Game(a, view, sound, set, over, r ?? new Solo(b ? { log: b.log, steps: b.steps } : undefined, !!state), s, b, state, sent)
     if (r?.paused) g.paused = true      // (come back into a match the host has stopped)
     game = g; hud = new Hud(g, a.thumb, { help: () => { if (!r) g.paused = true; keys(goOn) }, pause: () => pause() })
     ui.append(hud.root); g.listen(cv); g.onPause = () => pause(); g.onOver = ended; hud.net = r
+    // (come back to a match the host has stopped: it stands still here too, once it has caught up)
+    if (r?.paused) { const t = setInterval(() => { if (game !== g || !r.paused) clearInterval(t); else if (r.behind < 1) { clearInterval(t); g.paused = true; redo?.() } }, 200) }
     if (!b) g.note(g.team ? 'You hold the south Temple' : 'You hold the north Temple', 27)
     Object.assign(window.SR!, { world: g.world, eye: g.eye })
   }
