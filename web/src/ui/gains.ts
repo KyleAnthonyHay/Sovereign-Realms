@@ -23,10 +23,12 @@ export function gainOf(b: Building, A: Level, B: Level): string {
   if (b.kind === 'farm') return `+${A.yield} > +${B.yield} food`
   return B.storage ? `holds ${num(A.storage!)} > ${num(B.storage)} ${b.kind === 'treasury' ? 'gold' : 'food'}` : `health ${num(A.hp)} > ${num(B.hp)}`
 }
+/** what a raise does for the Temple's own archers: only what it changes */
+export const wallsOf = (a: Level, n: Level) => [...(a.shots !== n.shots ? [`Archers on its walls ${a.shots} > ${n.shots}`] : []), ...(a.dmg !== n.dmg ? [`${a.shots !== n.shots ? 'arrows' : 'Its archers\' arrows'} ${a.dmg} > ${n.dmg}`] : [])].join('  ·  ')
 /** all it brings, for its card */
 export function gainsOf(g: Game, b: Building, A: Level, B: Level): string[] {
   const hp = `ealth ${num(A.hp)} > ${num(B.hp)}`, k = first(b), n = b.level + 1, R = g.realm
-  if (b.kind === 'castle') return [`Troop ceiling ${A.ceiling} > ${B.ceiling}  ·  the Temple houses ${A.housing} > ${B.housing}`, `Stores hold ${num(A.storage!)} > ${num(B.storage!)} gold and food  ·  h${hp}`, ...(A.shots !== B.shots || A.dmg !== B.dmg ? [`Archers on its walls ${A.shots} > ${B.shots}  ·  arrows ${A.dmg} > ${B.dmg}`] : []), `Farms ${n + 1} > ${n + 2}  ·  Watch Towers ${RULES.maxTowers[n - 2]} > ${RULES.maxTowers[n - 1]}  ·  Builders ${RULES.maxBuilders[n - 2]} > ${RULES.maxBuilders[n - 1]}`]
+  if (b.kind === 'castle') return [`Troop ceiling ${A.ceiling} > ${B.ceiling}  ·  the Temple houses ${A.housing} > ${B.housing}`, `Stores hold ${num(A.storage!)} > ${num(B.storage!)} gold and food  ·  h${hp}`, ...(A.shots !== B.shots || A.dmg !== B.dmg ? [wallsOf(A, B)] : []), `Farms ${n + 1} > ${n + 2}  ·  Watch Towers ${RULES.maxTowers[n - 2]} > ${RULES.maxTowers[n - 1]}  ·  Builders ${RULES.maxBuilders[n - 2]} > ${RULES.maxBuilders[n - 1]}`]
   if (b.kind === 'tower') return [`Damage ${A.dmg} > ${B.dmg}  ·  a shot every ${A.every} > ${B.every} s`, `Reach ${Math.round(A.range!)} > ${Math.round(B.range!)} m  ·  h${hp}`, `Its own archers ${n - 1} > ${n} (one more on the lookout at once)`]
   if (k) return [...(n === 3 && b.kind === 'barracks' ? ['Unlocks Spearmen alongside Swordsmen.'] : n === 3 && b.kind === 'range' ? ['Unlocks Longbowmen alongside regular Archers.'] : []), `${/^[AEIOU]/.test(TROOPS[k].name) ? 'An' : 'A'} ${TROOPS[k].name} every ${one(every(k, A))} > ${one(every(k, B))} s (${Math.round((A.speed ?? 1) * 100)}% > ${Math.round((B.speed ?? 1) * 100)}% speed)`, `H${hp}  ·  it keeps training while it is upgraded`]
   if (b.kind === 'mine') return [`Each delivery ${A.yield} > ${B.yield} gold (every ${RULES.payout} s)  ·  h${hp}`]

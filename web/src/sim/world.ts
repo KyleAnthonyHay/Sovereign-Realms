@@ -8,6 +8,7 @@ import { hullOnPath } from './deckfire.ts'
 import { Hands, type Hand } from './hands.ts'
 import { wadePace } from './wade.ts'
 import { cheats, type Cheat } from './dev.ts'
+import { Drops } from './drop.ts'
 import { MOUNT, Mounts, type Fly } from './mounts.ts'
 import { Fight } from './fight.ts'
 import { arcOf as bend } from './hands.ts'
@@ -52,6 +53,8 @@ export interface Unit {
   pace: number; aimAt: { x: number; y: number; on: number } | null; letGo: number; face: number | null
   /** an archer in a player's hand: 1 drawing or drawn, 2 let go before it was drawn (looses when it is), 3 locked, 4 loosed (the button still down), 5 a blow with the bow; the buttons as they were; the crown of a tree a Spy stands in, metres over the ground */
   bow: number; was: number; perch: number
+  /** off a brink, falling: how he goes, m/s */
+  over?: [number, number]
   /** who struck him last; how far a driven catapult throws; turned back from the Holy of Holies */
   hurtBy: number; aimFar: number; barred: boolean
   /** what a player's hand has him at (src/sim/hands.ts) */
@@ -119,6 +122,7 @@ export class World {
   ships: Ship[] = []
   readonly fleet: Fleet
   readonly mounts = new Mounts(this)
+  readonly drops = new Drops(this)
   readonly hands = new Hands(this)
   readonly command = new Command(this)
   readonly fight = new Fight(this)
@@ -131,6 +135,9 @@ export class World {
   time = 0
   tick = 0
   over = -1
+  /** when it was decided; the match's clock stands from then on (VLBattle.cpp:5644) */
+  overAt = 0
+  get played() { return this.over < 0 ? this.time : this.overAt }
   readonly difficulty: Difficulty
   readonly mode: Mode
   /** without it both sides see the whole land */
@@ -330,7 +337,7 @@ export class World {
   level(b: Building): Level { return BUILDINGS[b.kind].levels[b.level - 1] }
   maxHp(b: Building) { return this.level(b).hp }
   /** the realm gives up */
-  yield(team: number) { if (this.over < 0) { this.over = 1 - team; this.emit({ e: 'over', winner: this.over }) } }
+  yield(team: number) { if (this.over < 0) { this.over = 1 - team; this.overAt = this.time; this.emit({ e: 'over', winner: this.over }) } }
   /** centre and half sizes of a building's plot */
   plot(kind: BuildingKind, x: number, y: number, yaw: number) {
     const r = BUILDINGS[kind], ox = (r.w[0] + r.w[1]) / 2, oy = -(r.d[0] + r.d[1]) / 2, c = cos(yaw), s = sin(yaw)
@@ -520,7 +527,7 @@ export class World {
     this.census()
     // and what the realm can no longer store
     const R = this.realms[b.team]; R.gold = Math.min(R.gold, R.goldCap); R.food = Math.min(R.food, R.foodCap)
-    if (b.kind === 'castle' && this.over < 0) { this.over = 1 - b.team; this.emit({ e: 'over', winner: this.over }) }
+    if (b.kind === 'castle' && this.over < 0) { this.over = 1 - b.team; this.overAt = this.time; this.emit({ e: 'over', winner: this.over }) }
   }
 
   /** buildings that fell: their ground is given back when the fall is over */
@@ -1259,9 +1266,9 @@ export class World {
     if (u.on || u.fly) { u.safeAt = this.time; return }
     if ((this.tick + u.id) % 4 || u.jump > 0) return
     const n = this.nav, k = n.cell(u.x, u.y), g = n.region[k], off = this.time - u.safeAt
-    if (g && this.joined(g, this.landAt(g))) { u.safeX = u.x; u.safeY = u.y; u.safeAt = this.time } else if (off > (u.ctrl ? (g ? 6 : 1e9) : 20) || (off > 0.7 && !n.free(k) && this.deep(u.x, u.y) > 1.2)) this.put(u, u.safeX, u.safeY)
+    if (g && this.joined(g, this.landAt(g))) { u.safeX = u.x; u.safeY = u.y; u.safeAt = this.time } else if (off > (u.ctrl ? (g && !this.drops.fine(g) ? 6 : 1e9) : 20) || (off > 0.7 && !n.free(k) && this.deep(u.x, u.y) > 1.2)) this.put(u, u.safeX, u.safeY)
   }
-  private put(u: Unit, x: number, y: number) { u.x = u.px = u.heldX = x; u.y = u.py = u.heldY = y; u.z = u.pz = this.map.stand(x, y); u.vx = u.vy = u.jump = u.vz = 0; u.safeAt = this.time }
+  private put(u: Unit, x: number, y: number) { u.x = u.px = u.heldX = x; u.y = u.py = u.heldY = y; u.z = u.pz = this.map.stand(x, y); u.vx = u.vy = u.jump = u.vz = 0; u.over = undefined; u.safeAt = this.time }
 
   /** the next corner of the march he is on */
   private way(u: Unit, o: { way?: [number, number][]; x: number; y: number }): [number, number] | null {
@@ -1448,9 +1455,10 @@ export class World {
     return true
   }
   private shift(u: Unit, dx: number, dy: number, leap = false) {
+    if (u.over) { this.drops.step(u, dx, dy); return }
     const n = this.nav, k = n.cell(u.x, u.y)
     const go = (X: number, Y: number) => { const q = n.cell(X, Y), t = this.temples.steps(u, X, Y); if (t === false) return false; if (t === null && q !== k && !n.steps(k, q)) { const l = leap ? n.ledge(k, q) : 0; if (l ? !this.leap(u, l, X, Y) : !((u.on || u.fly) && this.mounts.hop(u, X, Y))) return false } u.x = X; u.y = Y; return true }
-    if (go(u.x + dx, u.y + dy)) return
+    if (go(u.x + dx, u.y + dy) || (u.ctrl && this.drops.off(u, u.x + dx, u.y + dy))) return
     if (Math.abs(dx) > Math.abs(dy) ? go(u.x + dx, u.y) || go(u.x, u.y + dy) : go(u.x, u.y + dy) || go(u.x + dx, u.y)) return
     if (n.solid[k]) { const q = n.near(u.x, u.y, this.landAt(n.region[k])); if (q >= 0) { u.x += Math.sign(n.cx(q) - u.x) * 0.15; u.y += Math.sign(n.cy(q) - u.y) * 0.15 } }
   }

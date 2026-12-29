@@ -96,7 +96,7 @@ export class TopBar {
     card(e.popc, `Population\n${R.pop - q} in the field, ${q} in training, ${Math.max(0, R.popCap - R.pop)} free.\nA troop takes its place when you pay for it.\nFarms and the Temple house troops.`)
     const t = g.view.day.time, night = t >= DAY
     set(e.time, hour(t)); e.sky.classList.toggle('moon', night)
-    card(e.timec, `Time\nThe match has run ${clock(w.time)}.\nA day is 20 minutes: 10 of daylight, 10 of night.`)
+    card(e.timec, `Time\nThe match has run ${clock(w.played)}.\nA day is 20 minutes: 10 of daylight, 10 of night.`)
     // (told only while an attack or a raid is out; against a player there is no plan to tell of)
     show(e.foe, w.over < 0 && !g.link.online && g.ais.some((a) => a.team !== g.team && a.attacking))
     this.chips(); this.lists()

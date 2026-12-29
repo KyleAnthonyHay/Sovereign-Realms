@@ -7,6 +7,7 @@ import { Game, type Settings } from './game.ts'
 import { ANGLES, Eye, type Angle } from './input/camera.ts'
 import { Room, Solo, lastSeat, seat, serverUrl, type Lobby, type Setup, type Shared } from './net/link.ts'
 import { ME } from './core/me.ts'
+import { VERSION } from './net/version.ts'
 import { AUTO, QUICK, RULES_AGE, drop, keep, kept as keptBattles, problem, type Kept } from './core/saves.ts'
 import { unpack, type Snap } from './net/snapshot.ts'
 import { G } from './render/shade.ts'
@@ -141,25 +142,36 @@ async function begin() {
     const rows = h('div.levels'), draw = () => rows.replaceChildren(...DIFFICULTY.map((n, i) => h('button' + (i === level ? '.on' : ''), { onclick: () => { click(); level = i as Difficulty; note('sr-level', String(i)); draw() } }, h('b', null, n), h('span', null, LEVELS[i])))); draw()
     open(veil([h('div.sheet.panel', null, h('h2', null, 'New game'), card(), h('div.lab', null, 'Enemy commander'), rows, h('div.lab', null, 'Fog of war'), seg(ON, pick.fog, (v) => { pick.fog = v; note('sr-fog', v ? '1' : '0') }), devSwitch(), h('div.foot', null, big('Back', back), big('Begin', () => { if (game) quit(); void launch({ map: 'perazim', seed: (Math.random() * 2 ** 31) | 0, difficulty: level, mode: pick.dev ? 'max' : 'normal', fog: pick.fog, heroes: [true, false], you: 0, players: [{ id: 0, name: 'You', side: 0, here: true, host: true }] }, null) }, '.go')))]), back)
   }
+  /** what was typed or pasted, without blanks and dashes */
+  const tidy = (t: string) => t.replace(/[^a-z0-9]/gi, '').toUpperCase()
   let name = ''; try { name = localStorage.getItem('sr-name') ?? '' } catch { /* none kept */ }
   const many = (why = '', code = '') => {
     const field = (v: string, ph: string, n: number) => h('input.field', { value: v, placeholder: ph, maxLength: n, spellcheck: false }) as HTMLInputElement
-    const last = lastSeat(), who = field(name, 'Your name', 18), at = field(code || last?.code || '', 'Code', 6); at.classList.add('code')
+    const last = lastSeat(), who = field(name, 'Your name', 18), at = field(code || last?.code || '', 'Code', 16); at.classList.add('code')
     const keep = () => { name = who.value.trim() || 'Player'; try { localStorage.setItem('sr-name', name) } catch { /* fine */ } return name }
     const bad = h('p.bad', { hidden: !why }, why ?? '')
-    const join = () => { const c = at.value.trim().toUpperCase(); if (c.length === 6) enter(new Room(serverUrl(), { t: 'join', name: keep(), code: c, ...(last?.code === c ? { key: last.key } : {}) })); else { bad.textContent = 'A match code is 6 letters and digits, like K7QM2X'; bad.hidden = false; at.focus() } }
-    const go = big('Join', join), say = () => { go.textContent = last && at.value.trim().toUpperCase() === last.code ? 'Rejoin' : 'Join' }; say(); at.addEventListener('input', say)
+    const join = () => { const c = tidy(at.value); if (c.length === 6) enter(new Room(serverUrl(), { t: 'join', name: keep(), code: c, ...(last?.code === c ? { key: last.key } : {}) }), c); else { bad.textContent = 'A match code is 6 letters and digits, like K7QM2X'; bad.hidden = false; at.focus() } }
+    const go = big('Join', join), say = () => { go.textContent = last && tidy(at.value) === last.code ? 'Rejoin' : 'Join' }; say(); at.addEventListener('input', say)
     at.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.stopPropagation(); join() } })
-    open(veil([h('div.sheet.panel', null, h('h2', null, 'Multiplayer'), bad, h('div.lab', null, 'Name'), who, h('div.lab', null, 'Join a match: its code'), h('div.row', null, at, go), last ? h('p.kept1', null, 'You left a match under way: REJOIN takes you back to your side') : null, h('div.lab', null, 'Or host one and share its code: map, sides, mode and fog are chosen in the room'), h('div.foot', { style: 'margin-top:0' }, big('Back', title), big('Host a match', () => enter(new Room(serverUrl(), { t: 'make', name: keep() })), '.go')))]), title)
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Multiplayer'), bad, h('div.lab', null, 'Name'), who, h('div.lab', null, 'Join a match: its code'), h('div.row', null, at, go), last ? h('p.kept1', null, 'You left a match under way: REJOIN takes you back to your side') : null, h('div.lab', null, 'Or host one and share its code: map, sides, mode and fog are chosen in the room'), h('div.hintline', null, `This game: version ${VERSION}. All players need the same build.`), h('div.foot', { style: 'margin-top:0' }, big('Back', title), big('Host a match', () => enter(new Room(serverUrl(), { t: 'make', name: keep() })), '.go')))]), title)
   }
-  const enter = (r: Room) => {
-    room = r
+  let stopped = false
+  const enter = (r: Room, to = '') => {
+    room = r; stopped = false
     r.onLobby = lobby; r.onStart = (s, state) => void launch(s, r, state); r.onFetch = () => game?.link === r ? game.shared : null; r.onSong = (song, ago) => sound.music.net({ song, ago })
     // (after the end one may go on watching; else the match is over for him too)
     r.onGone = (why) => { room = null; if (game && game.world.over >= 0) game.note(why, 26); else if (game) { game.note(why, 31, true); game.paused = true; setTimeout(() => { quit(); many(why) }, 2500) } else many(why) }
     r.onNote = (t, bad) => game?.note(t, bad ? 31 : 27, bad)
-    r.onPause = (on) => { if (!game) return; game.paused = on; if (redo) redo() }
-    open(veil([h('div.sheet.panel', null, h('p', null, 'Reaching the server'))]))
+    r.onPause = (on) => { if (!game) return; game.paused = on; halted(on) }
+    // (who left is told of by the banner; once it is over, by a line)
+    r.onLeft = (who, left) => { const g = game; if (!g) return; if (g.world.over >= 0) g.note(`${who} has ${left ? 'left the match' : 'disconnected'}`, 31, true); else sound.play('alert', 0.5) }
+    const stop = () => { r.leave(true); if (room === r) room = null; many() }
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Multiplayer'), h('p', null, to ? `Looking for the match ${to} ...` : 'Opening the match ...'), h('div.foot', null, big('Cancel', stop)))]), stop)
+  }
+  /** the host stopped the match, or let it go on: his guests' menu comes up by itself, and goes again (VLHUDMenus.cpp DrawNetStatus) */
+  const halted = (on: boolean) => {
+    if (redo) { if (!on && stopped) { stopped = false; goOn() } else redo() } else if (on && !sheet && !boss() && game && game.world.over < 0) { pause(); stopped = true }
+    if (!on) stopped = false
   }
   /** Standard, Dev Blank, Dev Max: a click goes on to the next */
   const modes = (m: Mode, boss: boolean) => {
@@ -266,12 +278,12 @@ async function begin() {
       const leave1 = () => { if (host && !over) sure('Are you sure?', [], 'Leave', () => { r.leave(); room = null; void leave() }, back, `Leaving will end the match for ${all}.`); else if (!over) sure('Leave the match?', ['Your side is kept.', 'REJOIN with the same code takes you back to it.'], 'Leave', () => { r.leave(true); room = null; void leave().then(() => many()) }, back); else { r.leave(); room = null; void leave() } }
       open(veil([h('div.sheet.panel.pm', null, h('h2', null, !stopped ? 'Menu' : host ? 'Paused' : 'Host paused the game'), h('p.strip', null, !stopped ? 'The match goes on while this menu is up' : host ? `The match is paused for ${all}` : 'The match goes on when the host resumes it'),
         h('div.menu', null, big(stopped ? 'Close menu' : 'Resume', goOn, '.go'), host && !over ? big(stopped ? 'Resume the match' : 'Pause the match', () => r.tell({ t: 'pause', on: !stopped })) : null, ctl, settings, over ? null : big('Give up', () => sure('Give up?', ['The other side wins.'], 'Give up', () => { if (g.paused && host) r.tell({ t: 'pause', on: false }); goOn(); g.do({ c: 'yield' }) }, back)), big('Leave the match', leave1)),
-        h('div.mcode', null, h('small', null, 'MATCH CODE'), h('b', null, r.code)), letters, h('p.pfoot', null, `${map}  ·  multiplayer (${host ? 'host' : 'joined'})  ·  ${clock(g.world.time)}`))]), goOn)
+        h('div.mcode', null, h('small', null, 'MATCH CODE'), h('b', null, r.code)), letters, h('p.pfoot', null, `${map}  ·  multiplayer (${host ? 'host' : 'joined'})  ·  ${clock(g.world.played)}`))]), goOn)
       quits = leave1
     } else {
       const out = () => { if (over) void leave(); else sure('Quit to the main menu?', ['What is not saved will be lost.'], 'Quit', () => void leave(), back) }
       open(veil([h('div.sheet.panel.pm', null, h('h2', null, 'Paused'), h('div.menu', null, big('Resume', goOn, '.go'), off('Save game', () => saves(true, back), !g.keeps), big('Load game', () => saves(false, back)), big('Restart', () => sure('Restart the match?', ['The battle starts over.'], 'Restart', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, back)), big('New game', () => solo2(back)), ctl, settings, big('Quit to main menu', out)),
-        letters, h('p.pfoot', null, `${map}  ·  ${DIFFICULTY[g.setup.difficulty]}  ·  ${clock(g.world.time)}`), h('p.pfoot.hint2', null, h('kbd', null, 'Enter'), 'Resume', h('kbd', null, 'F5'), 'Save', h('kbd', null, 'F9'), 'Load'))]), goOn)
+        letters, h('p.pfoot', null, `${map}  ·  ${DIFFICULTY[g.setup.difficulty]}  ·  ${clock(g.world.played)}`), h('p.pfoot.hint2', null, h('kbd', null, 'Enter'), 'Resume', h('kbd', null, 'F5'), 'Save', h('kbd', null, 'F9'), 'Load'))]), goOn)
       quits = out
     }
     redo = back
@@ -280,7 +292,7 @@ async function begin() {
     game!.paused = false
     const g = game!, me = g.sides.home, R = g.world.realms[me], E = g.world.realms[1 - me], row = (t: string, a: number, b: number) => h('tr', null, h('td', null, t), h('td', null, String(a)), h('td', null, String(b)))
     open(veil([h('div.sheet.panel.fin', null, icon(won ? I.crown : I.skull, 48), h('h2', { style: won ? '' : 'color:var(--red)' }, won ? 'VICTORY' : 'DEFEAT'), h('p', { style: 'margin-bottom:14px' }, `${g.world.buildings.some((b) => b.kind === 'castle' && b.team !== g.world.over && b.hp > 0) ? (won ? (g.link.online ? 'The other player left the match' : 'The enemy gave up') : 'You gave up') : won ? 'The enemy\'s Temple has fallen' : 'Your Temple has fallen'}.`),
-      h('table.stats', { style: 'margin-bottom:12px' }, ...[['Time', clock(g.world.time)], ['Map', a.map.meta.name], g.link.online ? ['Match', 'Multiplayer'] : ['Difficulty', DIFFICULTY[g.setup.difficulty]]].map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, v)))),
+      h('table.stats', { style: 'margin-bottom:12px' }, ...[['Time', clock(g.world.played)], ['Map', a.map.meta.name], g.link.online ? ['Match', 'Multiplayer'] : ['Difficulty', DIFFICULTY[g.setup.difficulty]]].map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, v)))),
       h('table.stats', null, h('tr', null, h('th', null, ''), h('th', null, 'You'), h('th', null, 'Enemy')), row('Troops recruited', R.trained, E.trained), row('Troops lost', R.lost, E.lost), row('Enemies slain', R.killed, E.killed), row('Buildings lost', R.lostBuildings, E.lostBuildings), row('Enemy buildings razed', R.razed, E.razed), row('Gold mined', Math.round(R.mined), Math.round(E.mined))),
       h('div.foot', null, room ? null : big('Play again', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go'), big('Main menu', () => { room?.leave(); room = null; void leave() }), big('Keep watching', () => open(null))))]), () => open(null))
   }
@@ -305,6 +317,8 @@ async function begin() {
     ui.append(hud.root); g.listen(cv); g.onPause = () => pause(); g.onOver = ended; hud.net = r
     // (come back to a match the host has stopped: it stands still here too, once it has caught up)
     if (r?.paused) { const t = setInterval(() => { if (game !== g || !r.paused) clearInterval(t); else if (r.behind < 1) { clearInterval(t); g.paused = true; redo?.() } }, 200) }
+    // (a battle opens behind King David, as his player's: AVLKing::bHeroMode; Tab: from above. One who comes back is given whom he had)
+    if (!b && !hasty) g.begin()
     if (!b) g.note(g.team ? 'You hold the south Temple' : 'You hold the north Temple', 27)
     Object.assign(window.SR!, { world: g.world, eye: g.eye })
   }

@@ -46,6 +46,8 @@ export class Orders {
   private w: World
   /** hero -> the player who has him in hand */
   readonly hands = new Map<number, number>()
+  /** whom each player who went away had in hand: he comes back to that one (AVLGameMode::RestartPlayer) */
+  readonly was = new Map<number, number>()
   /** may the DEV tools be used: alone, or in a room set up for them (there by its host only, for both sides at once) */
   dev = false; host = -1
   constructor(w: World) { this.w = w }
@@ -143,7 +145,7 @@ export class Orders {
     }
   }
   /** a player went away: his hero is his own man again */
-  drop(player: number) { for (const [id, p] of this.hands) if (p === player) { const u = this.w.unit(id); if (u) u.ctrl = null; this.hands.delete(id) } }
+  drop(player: number) { for (const [id, p] of this.hands) if (p === player) { const u = this.w.unit(id); if (u) { u.ctrl = null; this.was.set(player, id) } this.hands.delete(id) } }
 
   /** each step, before the world's own */
   step() { for (const id of this.hands.keys()) if (!this.w.unit(id)) this.hands.delete(id) }
