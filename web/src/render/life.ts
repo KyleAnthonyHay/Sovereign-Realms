@@ -12,6 +12,7 @@ import type { Day } from './day.ts'
 import type { Fx } from './fx.ts'
 import type { Lamps } from './lamps.ts'
 import { PIECES, PROPS, PROP_MODELS } from './life.data.ts'
+import { BIG, Bursts } from './burst.ts'
 import { Loose } from './loose.ts'
 import type { Models } from './models.ts'
 import type { Scenery } from './scenery.ts'
@@ -39,6 +40,8 @@ interface Wither { rows: Float32Array; t: number; T: number; x: number; z: numbe
 
 export class Life {
   readonly loose: Loose
+  /** the pieces of burst shot, and their flash */
+  readonly bursts = new Bursts()
   private models: Models
   private map: GameMap
   private scenery: Scenery
@@ -71,7 +74,7 @@ export class Life {
     // (the map's own houses with a hearth)
     for (const p of map.meta.props) { const c = CHIMNEY[p.m]; if (c) { const a = p.y * RAD, co = Math.cos(a), si = Math.sin(a); this.stacks.push([p.p[0] + (c[0] * co + c[2] * si) * p.s, p.p[2] + c[1] * p.s, -p.p[1] + (c[2] * co - c[0] * si) * p.s]) } }
   }
-  fresh() { this.burns.clear(); this.embers.length = this.wrecks.length = this.slumps.length = this.withers.length = this.chars.length = 0; this.props.clear(); G.uScorchN.value = 0; this.loose.begin(); this.loose.end() }
+  fresh() { this.burns.clear(); this.embers.length = this.wrecks.length = this.slumps.length = this.withers.length = this.chars.length = 0; this.props.clear(); this.bursts.clear(); G.uScorchN.value = 0; this.loose.begin(); this.loose.end() }
 
   /** a building's props where they stand (three's axes): x, y, z, yaw, scale, kind */
   propsOf(b: Building) {
@@ -98,7 +101,7 @@ export class Life {
     if (puff) for (const s of this.stacks) if (Math.hypot(s[0] - cp.x, s[2] - cp.z) < 300 && (!fog || world.explored[team][world.seeCell(s[0], -s[2])])) fx.smoke(s[0], s[1], s[2])
     L.begin()
     // a catapult's stone burns as it flies
-    for (const s of world.shots) if (s.kind === 'stone') { const t = Math.min(1, s.t / s.T), x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t); if (fog && !see[world.seeCell(x, y)]) continue; this.lamps.flame(x, z - 0.1, -y, 1.15, (s.id * 0.37) % 1); this.lamps.glow(x, z + 0.2, -y, 2.6, 0.5); this.lamps.light(x, z, -y, 1.4 * (0.12 + 0.88 * this.day.dark), 14, (s.id * 0.37) % 1) }
+    for (const s of world.shots) if (s.kind === 'stone') { const t = Math.min(1, s.t / s.T), x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t); if (fog && !see[world.seeCell(x, y)]) continue; const q = world.building(s.from) ? 1.9 : 1; this.lamps.flame(x, z - 0.1 * q, -y, 1.15 * q, (s.id * 0.37) % 1); this.lamps.glow(x, z + 0.2, -y, 2.6 * q, 0.5); this.lamps.light(x, z, -y, 1.4 * q * (0.12 + 0.88 * this.day.dark), 14 * q, (s.id * 0.37) % 1) }
     let burning = 0
     this.patches = 0; this.near.length = 0
     for (const b of houses(world)) {
@@ -115,7 +118,7 @@ export class Life {
       if (b.done && b.kind !== 'mine' && (hp < 0.66 || st?.lit.length) && d < 400 && burning < 14) { burning++; this.burn(b, st, hp, now && d < R + 140, dt) } else if (st && hp >= 0.66) this.burns.delete(b.id)
     }
     if (this.burns.size > 40) for (const id of this.burns.keys()) if (!world.buildings.some((b) => b.id === id)) this.burns.delete(id)
-    this.wreckage(dt, cp)
+    this.wreckage(dt, cp); this.bursts.update(world, this.lamps, fx, this.day, fog, dt)
     for (let i = this.chars.length - 1; i >= 0; i--) { const p = this.chars[i]; p.t += dt; p.hold! -= dt; p.out = p.hold! > 0 ? -1 : -p.hold!; if (p.out > 1.5) this.chars.splice(i, 1); else this.near.push(p) }
     // the nearest scorch marks, for the walls' own shader
     const near = this.near, U = G.uScorch.value
@@ -240,25 +243,27 @@ export class Life {
     const b = this.house(world, x, y, 2.2), c = b && stone(b.model) ? STONE : WOOD
     this.fx.chips(x, z, -y, 5, c, 2.4, 0.1); this.fx.dust(x, z, -y, 1, 0.5, b && stone(b.model) ? [0.7, 0.68, 0.64] : [0.72, 0.62, 0.46])
   }
+  /** an arrow goes into a wall: a splinter or two of it (earth and trunks give none) */
+  nicked(world: World, id: number, x: number, y: number, z: number) { const b = world.building(id); if (b) this.fx.chips(x, z, -y, 2, stone(b.model) ? STONE : WOOD, 1.4, 0.07) }
   private house(world: World, x: number, y: number, r: number) { let best: Building | null = null, bd = r; for (const b of world.buildings) { if (Math.abs(b.cx - x) > 30 || Math.abs(b.cy - y) > 30) continue; const d = world.gapTo(b, x, y); if (d < bd) { bd = d; best = b } } return best }
   /** a catapult's burning stone comes down: what flies up is what it struck. True on a building. */
-  boom(world: World, x: number, y: number, z: number) {
-    const fx = this.fx, m = this.map, wet = m.water(x, y) > m.stand(x, y) + 0.05, night = 1 - 0.28 * this.day.dark
+  boom(world: World, x: number, y: number, z: number, yaw = 0, tower = false) {
+    const fx = this.fx, m = this.map, wet = m.water(x, y) > m.stand(x, y) + 0.05, night = 1 - 0.28 * this.day.dark, big = tower ? BIG : 1, thick = Math.min(big, 2)
     if (wet) { fx.splash(x, m.water(x, y), -y, 1.7); return false }
     const b = this.house(world, x, y, 1.2)
     if (b) {
       // the house's own wall and roof, and the dust of its roof
       const wall = stone(b.model) ? STONE : WOOD
-      fx.chips(x, z + 0.4, -y, 16, wall, 6.5, 0.24); fx.chips(x, z + 0.6, -y, 10, ROOF, 5.5, 0.2); fx.dust(x, z + 0.8, -y, 10, 2.2, [0.6, 0.55, 0.5], 0.45 * night, 2)
+      fx.chips(x, z + 0.4, -y, 16, wall, 6.5, 0.24); fx.chips(x, z + 0.6, -y, 10, ROOF, 5.5, 0.2); fx.dust(x, z + 0.8, -y, 10 * thick, 2.2, [0.6, 0.55, 0.5], 0.45 * night, 2 * thick)
     } else {
       // clods and dust of what it struck: earth, turf, sand, stone, a bridge's planks (the original's surfaces, ground.ts)
       const D = DUSTS[groundAt(m, this.floor, x, y)], c = D.thin
-      fx.chips(x, z + 0.4, -y, 39, D.dense, 6.5, 0.24); fx.dust(x, z + 0.3, -y, Math.round(16 * D.amount), 2.4, c, 0.5 * night, 2.2); fx.ring(x, z + 0.25, -y, 14, 6.5, c, 1.1, 0.3, 0.55 * D.linger)
+      fx.chips(x, z + 0.4, -y, 39, D.dense, 6.5, 0.24); fx.dust(x, z + 0.3, -y, Math.round(16 * thick * D.amount), 2.4, c, 0.5 * night, 2.2 * thick); fx.ring(x, z + 0.25, -y, 14, 6.5, c, 1.1, 0.3, 0.55 * D.linger)
     }
     this.knock(world, x, y, 0, 0, 4, 24, -2)      // (VLCatapult.cpp: the dummies within its splash rock)
-    // the fireball, the fire it leaves five seconds, and the dust that hangs after
-    fx.fireball(x, z + 0.6, -y)
-    this.embers.push({ x, y: z + 0.1, z: -y, t: 0, T: 5, s: 1.5, seed: rnd() })
+    // the fireball, its pieces and its flash, the fire it leaves three seconds (a boulder's half as long again), and the dust that hangs after
+    fx.fireball(x, z + 0.6, -y, tower ? 1.8 : 1); this.bursts.throw(x, z, -y, Math.cos(yaw), -Math.sin(yaw), tower)
+    if (this.embers.length < 14) this.embers.push({ x, y: z + 0.1, z: -y, t: 0, T: tower ? 4.5 : 3, s: tower ? 2.1 : 1.2, seed: rnd() })
     if (this.chars.length < 10) this.chars.push({ x, y: z, z: -y, s: 4.6, t: 5, out: -1, seed: 0, at: 0, hold: 11 })
     for (let i = 0; i < 12; i++) fx.cloud(x, z + 0.6 + rnd() * 1.5, -y, 2 + rnd() * 3, 5 + rnd() * 4, (0.12 + 0.08 * rnd()) * night, DUST, 3.2)
     return !!b

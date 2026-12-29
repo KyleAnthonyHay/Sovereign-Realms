@@ -74,7 +74,8 @@ const web = http.createServer((q, r) => {
 
 // (gone: he left on purpose; his side is kept, and he may come back to it, until the battle ends)
 interface Seat { id: number; key: string; name: string; side: 0 | 1; ws: WebSocket | null; gone: boolean }
-interface Room { code: string; seats: Seat[]; difficulty: number; mode: string; fog: boolean; map: string; seed: number; random: boolean; started: boolean; turn: number; log: [number, unknown][]; now: Map<number, unknown[]>; paused: boolean; sums: Map<number, number>; apart: boolean; idle: number; song: number; songAt: number }
+// (v: which build the host's page is, as it names itself: src/net/version.ts)
+interface Room { v: string; code: string; seats: Seat[]; difficulty: number; mode: string; fog: boolean; map: string; seed: number; random: boolean; started: boolean; turn: number; log: [number, unknown][]; now: Map<number, unknown[]>; paused: boolean; sums: Map<number, number>; apart: boolean; idle: number; song: number; songAt: number }
 const rooms = new Map<string, Room>()
 // (the original's codes: six of these, none of them easily taken for another)
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODE = 6
@@ -89,6 +90,7 @@ const setup = (r: Room, s: Seat) => ({ map: r.map, seed: r.seed, difficulty: r.d
 let songs: number[] | null = null
 const lengths = () => (songs ??= (() => { try { return (JSON.parse(fs.readFileSync(path.join(DIST, 'audio/music/list.json'), 'utf8')) as { s: number }[]).map((x) => x.s) } catch { return [] } })())
 const tune = (r: Room, to?: Seat) => { const m = { t: 'song', n: r.song, ago: Date.now() - r.songAt }; if (to) say(to, m); else all(r, m) }
+const build = (v: unknown) => (typeof v === 'string' ? v.replace(/[^\w.-]/g, '').slice(0, 24) : '')
 const clean = (n: unknown) => (typeof n === 'string' ? n.replace(/[^\p{L}\p{N} _'.-]/gu, '').trim().slice(0, 18) : '') || 'Player'
 
 setInterval(() => {
@@ -108,6 +110,8 @@ wss.on('connection', (ws) => {
   let room: Room | null = null, me: Seat | null = null, budget = 200
   const refill = setInterval(() => { budget = Math.min(200, budget + 60) }, 1000)
   const refuse = (why: string) => { ws.send(JSON.stringify({ t: 'no', why })) }
+  /** a page of another build works the battle out otherwise: refused, with a line its player can read (AVLGameMode::PreLogin) */
+  const other = (r: Room, v: unknown) => { const n = build(v); if (n === r.v) return false; refuse(`Different versions: the host runs ${r.v || 'another build'}, this game is ${n || 'another build'}. Both players need the same build: reload the page`); return true }
   const sit = (r: Room, s: Seat) => { if (s.ws && s.ws !== ws) s.ws.close(); s.ws = ws; s.gone = false; room = r; me = s }
   const go = (forGood: boolean) => {
     const r = room, s = me
@@ -142,11 +146,12 @@ wss.on('connection', (ws) => {
       if (m.t === 'make') {
         if (rooms.size >= 200) { refuse('The server is full'); return }
         const s: Seat = { id: 0, key: randomBytes(12).toString('hex'), name: clean(m.name), side: 0, ws: null, gone: false }
-        const r: Room = { code: code(), seats: [s], difficulty: 1, mode: 'normal', fog: true, random: true, map: 'perazim', seed: randomInt(2 ** 31), started: false, turn: 0, log: [], now: new Map(), paused: false, sums: new Map(), apart: false, idle: 0, song: -1, songAt: 0 }
+        const r: Room = { v: build(m.v), code: code(), seats: [s], difficulty: 1, mode: 'normal', fog: true, random: true, map: 'perazim', seed: randomInt(2 ** 31), started: false, turn: 0, log: [], now: new Map(), paused: false, sums: new Map(), apart: false, idle: 0, song: -1, songAt: 0 }
         rooms.set(r.code, r); sit(r, s); lobby(r)
       } else if (m.t === 'join') {
         const r = rooms.get(String(m.code ?? '').toUpperCase())
         if (!r) { refuse('There is no room with that code'); return }
+        if (other(r, m.v)) return
         if (r.started) {
           // (with the code he comes back to his own side, from any page of his: known by his key, else by his name)
           const free = r.seats.filter((x) => !x.ws), own = free.find((x) => x.key === m.key) ?? free.find((x) => x.name === clean(m.name))
@@ -159,6 +164,7 @@ wss.on('connection', (ws) => {
       } else if (m.t === 'again') {
         const r = rooms.get(String(m.code ?? '')), s = r?.seats.find((x) => x.key === m.key)
         if (!r || !s) { refuse('That battle is over'); return }
+        if (other(r, m.v)) return
         if (r.started) back(r, s, typeof m.have === 'number' ? m.have : 0); else { sit(r, s); lobby(r) }
       }
       return

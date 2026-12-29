@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { hyp } from '../src/core/det.ts'
-import { holdClear, holdDoor } from '../src/core/ships.ts'
+import { holdClear, holdDoor, SHIPS } from '../src/core/ships.ts'
 import { Orders } from '../src/net/orders.ts'
 import type { Ship } from '../src/sim/fleet.ts'
 import { groupGoals, hullGap } from '../src/sim/hull.ts'
@@ -141,4 +141,33 @@ test('wading: nothing in a hand of water, 28 in a hundred at the deepest', () =>
   let least = 1, most = 0
   for (let k = 0; k < n.open.length; k += 3) { if (!n.open[k]) continue; u.x = n.cx(k); u.y = n.cy(k); const p = wadePace(w, u, 1, 0); least = Math.min(least, p); if (w.map.water(u.x, u.y) > -50) most = Math.max(most, p) }
   assert.ok(least >= 0.72 && least < 0.8, String(least)); assert.equal(most, 1)
+})
+
+test('a harbour mends only what lies in it, is paid again for new hurts, and launches only into a free slip', () => {
+  const { w, o, F } = make(), h = F.harbour(0)!, R = w.realms[0], s = w.ships.find((q) => q.team === 0)!
+  R.goldCap = R.foodCap = 1e5; R.gold = R.food = 1e4
+  assert.ok(F.inHarbour(h, s)); s.hp = s.plan.hp - 400; s.hurtAt = -99
+  const left = R.gold; o.apply(0, 1, { c: 'mend', s: s.id })
+  assert.equal(left - R.gold, 20); assert.equal(F.canMend(s), 'Being repaired')
+  s.hp -= 300; assert.equal(F.mendCost(s), 15, 'the new hurt alone'); assert.equal(F.canMend(s), null)
+  o.apply(0, 1, { c: 'mend', s: s.id }); assert.equal(left - R.gold, 35); assert.ok(Math.abs(s.mend - 700) < 1e-6)
+  // away from the harbour it waits, and what is paid is kept
+  const at = { x: s.x, y: s.y, slip: s.slip }, far = sea(w, 0, 150), hp = s.hp
+  s.x = far.x; s.y = far.y; s.slip = -1; s.landed = false
+  run(w, o, () => false, 2); assert.equal(s.hp, hp); assert.ok(s.mend > 0)
+  s.x = at.x; s.y = at.y; s.slip = at.slip; s.landed = true
+  assert.ok(run(w, o, () => s.hp === s.plan.hp, 9)); assert.equal(s.mend, 0)
+  // two on order: the second is ready after both
+  w.events.length = 0
+  o.apply(0, 1, { c: 'launch', k: 'troopship' }); o.apply(0, 1, { c: 'launch', k: 'scout' })
+  const notes = w.events.flatMap((e) => (e.e === 'note' ? [e.text] : [])), sum = SHIPS.troopship.time + SHIPS.scout.time
+  assert.ok(notes.some((t) => t.endsWith(`ready in ${sum} s`)), notes.join())
+  // every slip taken: she waits, and it is said once; a boat moved out lets her in
+  const free = F as unknown as { slipFree: (...a: unknown[]) => boolean }, was = free.slipFree
+  free.slipFree = () => false
+  const n = w.ships.length; let told = 0
+  h.built = 1; run(w, o, () => false, 10, () => { for (const e of w.events) if (e.e === 'note' && e.text.startsWith('Harbour full')) told++ })
+  assert.equal(w.ships.length, n); assert.equal(told, 1)
+  free.slipFree = was; const out = w.ships.filter((q) => q.team === 0); out.forEach((q, i) => { const p = sea(w, 0, 120 + i * 30); q.x = p.x; q.y = p.y; q.slip = -1 })
+  assert.ok(run(w, o, () => w.ships.length > n, 5)); const one = w.ships.at(-1)!; assert.ok(F.inHarbour(h, one) && hyp(one.x - h.x, one.y - h.y) < 62)
 })

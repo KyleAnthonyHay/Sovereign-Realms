@@ -160,7 +160,7 @@ export class Hud {
     if (g.helm.berths.has(s.id)) acts.append(this.act('Dock', I.down, '', 'A berth is in reach: it swings its side to the land and its gangplank drops', () => g.helm.dock(s), true))
     if (men.length) acts.append(this.act('Unload', I.down, 'L', s.landed ? 'Click, then click the ground: everyone goes down the gangplank and on to that spot' : 'Land it first', () => g.unload(s), g.mode === 'unload', s.landed ? '' : '.no'))
     acts.append(assign(), patrol(), stop())
-    if (s.hp < p.hp - 0.5 && s.mend <= 0) { const why = F.canMend(s); acts.append(this.act('Repair', I.hammer, '', why ?? `Mend the hull for ${F.mendCost(s)} gold`, () => g.mend(s), false, why ? '.no' : '')) }
+    const why = F.canMend(s); if (s.hp < p.hp - 0.5 && why !== 'Being repaired') { acts.append(this.act('Repair', I.hammer, '', why ?? `Mend the hull for ${F.mendCost(s)} gold`, () => g.mend(s), false, why ? '.no' : '')) }
     acts.append(away())
     return [who, hold, acts]
   }

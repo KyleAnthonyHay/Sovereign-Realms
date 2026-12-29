@@ -113,6 +113,9 @@ export const HIP = 0.68
 
 /** the floors the archers stand on, over the building's foot */
 const CORNER = 5.6, LOOKOUT = 10.5
+/** the white of a blow that told: full for two fifths of its .16 s, then it fades (VLKing.cpp TickFlash) */
+export const flashOf = (s: number) => { const t = Math.max(0, (s / 0.16 - 0.4) / 0.6); return t >= 1 ? 0 : 1 - t * t * (3 - 2 * t) }
+
 export class Troops {
   private stand = { id: 0, team: 0, kind: 'archer' } as Unit
   /** the Catapult Towers' engines: the way each faced a tick ago and now, and where its man is (the engine's frame) */
@@ -175,7 +178,7 @@ export class Troops {
 
   private clipOf(u: Unit, now: number, late = 0): [Clip, number] {
     const swing = u.swing < 0 ? -1 : Math.max(0, u.swing - late)
-    if (u.dead && !u.rider?.quiet) return ['dead', Math.min(1, (now - u.dead) / (u.kind === 'catapult' ? BREAK : 0.9))]
+    if (u.dead && !u.rider?.quiet) return ['dead', Math.min(1, (now - u.dead) / (u.kind === 'catapult' ? BREAK : 0.55))]
     if (u.kind === 'catapult') {
       if (swing >= 0) return ['attack', Math.min(1, swing / 1.35)]
       if (u.cool > 0) return ['work', Math.min(1, 1 - u.cool / 4.8)]
@@ -346,7 +349,7 @@ export class Troops {
         l.lx = x; l.ly = y; l.lz = z; l.syaw = turned
       }
       if (seat) tilt = (Math.round(2048 + seat.pitch * seated * 652) & 4095) * 4096 + (Math.round(2048 + seat.roll * seated * 652) & 4095)
-      const fade = u.dead ? Math.max(0, (now - u.dead - 2.4) / 0.6) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.16)
+      const fade = u.dead ? Math.max(0, (now - u.dead - 1.6) / 0.8) : 0, flash = u.dead ? 0 : flashOf(now - u.hurtAt)
       let unseen = u.id === hidden
       if (!unseen && this.clear && u.team === ME.team && !u.dead) { const c = this.clear; unseen = Math.hypot(x - c.x, y - c.y) < c.r + (this.cleared.has(u.id) ? 0.3 : 0); if (unseen) this.cleared.add(u.id); else this.cleared.delete(u.id) }
       if (u.kind === 'horse' || u.kind === 'lion') continue

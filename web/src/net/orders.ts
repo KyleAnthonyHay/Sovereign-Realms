@@ -11,8 +11,10 @@ export type Cmd = Act & { t?: 0 | 1 }          // (t: the side it is given for, 
 export type Act =
   // (s: the formation; l: each at his own speed; w: at a walk)
   | { c: 'move'; u: number[]; x: number; y: number; a?: 1; q?: 1; f?: number; s?: Shape; l?: 1; w?: 1 }
-  // (k: the played hero who sends them: they fall in behind him again afterwards)
-  | { c: 'attack' | 'build'; u: number[]; id: number; q?: 1; s?: Shape; l?: 1; k?: number }
+  // (k: the played hero who sends them: they fall in behind him again afterwards; g: at the archers on that tower, not at its walls)
+  | { c: 'attack' | 'build'; u: number[]; id: number; q?: 1; s?: Shape; l?: 1; k?: number; g?: 1 }
+  // (at a practice dummy: the i-th in the yard of the Barracks b, whoever owns it)
+  | { c: 'dummy'; u: number[]; b: number; i: number }
   | { c: 'patrol'; u: number[]; p: [number, number][]; s?: Shape }
   | { c: 'fell'; u: number[]; i: number; q?: 1 } | { c: 'form'; u: number[]; s: Shape } | { c: 'guard'; u: number[]; id: number; n?: number } | { c: 'roam'; u: number[] } | { c: 'ground'; u: number[]; x: number; y: number }
   | { c: 'aim'; b: number; x?: number; y?: number; id?: number } | { c: 'corners' | 'unrally'; b: number } | { c: 'feed'; b: number; n: number }
@@ -38,7 +40,7 @@ export type Act =
 const num = (...v: unknown[]) => v.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e6)
 const STANCES: Stance[] = ['aggressive', 'defensive', 'hold']
 /** orders that send troops somewhere: a part of a platoon that gets one is apart from the rest on purpose */
-const SENDS = new Set(['move', 'attack', 'build', 'patrol', 'fell', 'guard', 'roam', 'ground', 'stop', 'board', 'storm', 'mount'])
+const SENDS = new Set(['move', 'attack', 'dummy', 'build', 'patrol', 'fell', 'guard', 'roam', 'ground', 'stop', 'board', 'storm', 'mount'])
 
 export class Orders {
   private w: World
@@ -65,7 +67,8 @@ export class Orders {
     if (SENDS.has(m.c) || m.c === 'follow') P.ordered(us, m.c === 'follow')
     switch (m.c) {
       case 'move': if (num(m.x, m.y) && us.length) w.move(us, m.x, m.y, !!m.a, !!m.q, num(m.f) ? m.f : undefined, shape, !m.l, !!m.w); break
-      case 'attack': { const t = w.mark(m.id); if (!t || t.team === team) break; const h = num(m.k) ? w.unit(m.k!) : null; w.attack(us, m.id, !!m.q, shape, !m.l); if (h?.ctrl && h.team === team && !m.q) w.command.rejoin(us, m.id, h.id); break }
+      case 'attack': { const t = w.mark(m.id); if (!t || t.team === team) break; const h = num(m.k) ? w.unit(m.k!) : null; w.attack(us, m.id, !!m.q, shape, !m.l, m.g && 'level' in t && t.guards.length ? { top: true } : {}); if (h?.ctrl && h.team === team && !m.q) w.command.rejoin(us, m.id, h.id); break }
+      case 'dummy': if (num(m.b, m.i)) w.practice.send(us, m.b, m.i); break
       // (Builders sent to a castle with hurt corners: their mending is paid for)
       case 'build': { const b = this.site(team, m.id); if (!b) break; if (us.some((u) => u.kind === 'builder') && w.cornerCost(b)) w.payCorners(b); w.build(us, m.id, !!m.q); break }
       case 'patrol': if (Array.isArray(m.p) && m.p.length && m.p.length <= 24 && m.p.every((p) => Array.isArray(p) && num(p[0], p[1]))) w.command.patrol(us, m.p.map((p) => [p[0], p[1]]), shape); break
@@ -150,7 +153,7 @@ const F = new Float64Array(1), I = new Uint32Array(F.buffer)
 export function sum(w: World): number {
   let h = 2166136261
   const f = (x: number) => { F[0] = x; h = Math.imul(h ^ I[0], 16777619); h = Math.imul(h ^ I[1], 16777619) }
-  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); f(u.target); f(u.moveTarget); f(u.platoon); f(u.place); f(u.jump); if (u.aside) f(u.aside.t); if (u.hand) { f(u.hand.cut); f(u.hand.guard); f(u.hand.drawn); f(u.hand.face); f(u.swing) } if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
+  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); f(u.target); f(u.moveTarget); f(u.platoon); f(u.place); f(u.jump); f(u.walks); if (u.spot) f(u.spot.x); if (u.ride) f(u.ride.x); if (u.aside) f(u.aside.t); if (u.hand) { f(u.hand.cut); f(u.hand.guard); f(u.hand.drawn); f(u.hand.face); f(u.swing) } if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
   for (const b of w.buildings) { f(b.id); f(b.hp); f(b.built); f(b.level); f(b.yaw); f(b.queue.length); f(b.auto ? 1 : 0); for (const c of b.corners) f(c.hp); for (const g of b.guards) f(g.hp) }
   w.command.sum(f); w.platoons.sum(f); w.siege.sum(f)
   for (const s of w.ships) { f(s.id); f(s.team); f(s.x); f(s.y); f(s.yaw); f(s.hp); f(s.speed); f(s.reload[0]); f(s.reload[1]); for (const i of s.seats) f(i) }

@@ -4,7 +4,7 @@ import type { Assets } from './core/assets.ts'
 import type { Sound } from './core/audio.ts'
 import { Soundscape } from './core/soundscape.ts'
 import { ME } from './core/me.ts'
-import { BUILDINGS, RULES, TROOPS, type BuildingKind, type Stance, type UnitKind } from './core/rules.ts'
+import { BUILDINGS, GUARD, RULES, TROOPS, type BuildingKind, type Stance, type UnitKind } from './core/rules.ts'
 import type { ShipKind } from './core/ships.ts'
 import { Eye, type Angle, type Who } from './input/camera.ts'
 import { HallCam } from './input/hallcam.ts'
@@ -19,6 +19,8 @@ import type { View } from './render/view.ts'
 import { Commander } from './sim/ai.ts'
 import type { Harbour, Ship } from './sim/fleet.ts'
 import { SHAPES, type Shape } from './sim/command.ts'
+import { dummiesOf } from './sim/dummies.ts'
+import { LOOKOUT } from './sim/line.ts'
 import { MOUNT } from './sim/mounts.ts'
 import { house, houses } from './render/seen.ts'
 import { Plans } from './ui/plans.ts'
@@ -103,6 +105,8 @@ export class Game {
   /** a menu lies over it: keys and the screen's edge are not for the battle, which may run on between players */
   shut = false
   hover: Under | null = null
+  /** the pointer is on this archer of the tower under it */
+  post = -1; private hoverPost = -1
   hoverPort: Harbour | null = null
   hoverMine = -1
   mouse = { x: 0, y: 0, in: false }
@@ -309,6 +313,8 @@ export class Game {
     const g = this.ground(e.x, e.y)
     const hit = this.under(e.x, e.y)
     if (this.ships.length) {
+      // (Ctrl: galleons fire on a foe's thing there; ships have no fire at the bare ground, and are not sent sailing by it)
+      if (o.spot && !(hit && hit.team !== this.team && this.ships.some((s) => s.kind === 'galleon'))) { this.try("Attack ground: ships fire only on a foe's ship, building or troops (galleons)"); return }
       this.shipsTo(hit, g, !!o.add)
       return
     }
@@ -375,7 +381,7 @@ export class Game {
       if (rest.length) { this.do({ c: 'follow', u: ids(rest), id: hit.id, ...(this.shape(us) ? { s: this.shape(us) } : {}) }); tell(hit.x, hit.y, [0.45, 0.95, 0.5]) }
       return
     }
-    if (hit && hit.team !== this.team) { const p = spotOf(hit); const k = this.hero && !o.add ? this.lead : null; this.do({ c: 'attack', u: ids(us), id: hit.id, ...this.how(us, o.add), ...(k ? { k: k.id } : {}) }); tell(p.x, p.y, [1, 0.3, 0.2]); return }
+    if (hit && hit.team !== this.team) { const top = this.post >= 0 && 'level' in hit, p = top ? w.guardAt(hit, this.post) : spotOf(hit); const k = this.hero && !o.add ? this.lead : null; this.do({ c: 'attack', u: ids(us), id: hit.id, ...this.how(us, o.add), ...(top ? { g: 1 as const } : {}), ...(k ? { k: k.id } : {}) }); tell(p.x, p.y, [1, 0.3, 0.2]); return }
     let men = us
     const b = us.filter((u) => u.kind === 'builder')
     if (b.length) {
@@ -393,7 +399,8 @@ export class Game {
   /** `near`: metres along the way before anything counts */
   under(x: number, y: number, near = 0): Under | null {
     const w = this.world, W = innerWidth, H = innerHeight, cp = this.eye.cam.position, tan = Math.tan((this.eye.cam.fov * Math.PI) / 360)
-    let best: Unit | null = null, bd = 1e9
+    let best: Unit | null = null, bd = 1e9, own = false
+    this.post = -1
     for (const u of w.units) {
       if (u.dead || u.under || u.rider || (this.hero && u === this.view.self) || (u.team !== this.team && !w.sees(this.team, u))) continue
       const p = this.eye.project(u.x, u.y, u.z + u.jump + (u.on ? 1.9 : u.r.siege ? 1.2 : 0.9), W, H, this.v)
@@ -401,7 +408,15 @@ export class Game {
       const dist = Math.hypot(u.x - cp.x, u.z - cp.y, -u.y - cp.z)
       if (dist < near - 1) continue
       const s = (H * (u.r.siege ? 1.9 : 0.95) * 0.3839) / Math.max(0.1, dist * tan), dx = (p.x - x) / Math.max(9, s), dy = (p.y - y) / Math.max(12, s * 1.35), d = dx * dx + dy * dy
-      if (d < 1 && d < bd) { bd = d; best = u }
+      // (a foe is caught in a margin about him too, 1.2 times as large; but one's own whom the pointer is on comes first: VLKing.cpp EnemyPickScale)
+      const on = d < 1, foe = u.team !== this.team && u.kind !== 'horse' && !this.hero
+      if ((on || (foe && d < 1.44)) && (on === own ? d < bd : on)) { bd = d; best = u; own = on }
+    }
+    // (the archers on a tower are pointed at like troops; what is done about them is done about the tower)
+    if (!best) for (const b of w.buildings) if (b.guards.length && (b.team === this.team || w.spots1(this.team, b.cx, b.cy))) for (let i = 0; i < b.guards.length; i++) {
+      const g = w.guardAt(b, i), p = this.eye.project(g.x, g.y, b.z + LOOKOUT + 0.9, W, H, this.v); if (p.z > 1) continue
+      const dist = Math.hypot(g.x - cp.x, b.z + LOOKOUT - cp.y, -g.y - cp.z), s = (H * 0.95 * 0.3839) / Math.max(0.1, dist * tan), dx = (p.x - x) / Math.max(9, s), dy = (p.y - y) / Math.max(12, s * 1.35)
+      if (dist > near && dx * dx + dy * dy < (b.team === this.team || this.hero ? 1 : 1.44)) { this.post = i; return b }
     }
     const [nx, ny] = this.ndc(x, y)
     this._ray.setFromCamera(this._ndc2.set(nx, ny), this.eye.cam)
@@ -434,6 +449,24 @@ export class Game {
       if (q < fd && q < gd + 14) { fd = q; found = s }
     }
     return found
+  }
+  /** the practice dummy under the pointer, by its outline on the screen; the nearest one (UVLCommand::DummyAt) */
+  dummyAt(x: number, y: number): { b: number; i: number; x: number; y: number } | null {
+    const w = this.world, W = innerWidth, H = innerHeight, cp = this.eye.cam.position, g = this.ground(x, y)
+    let best: { b: number; i: number; x: number; y: number } | null = null, bd = 1e9
+    if (g) for (const b of houses(w)) {
+      if (Math.abs(b.cx - g.x) > 40 || Math.abs(b.cy - g.y) > 40 || !w.building(b.id)) continue
+      const at = dummiesOf(b)
+      for (let i = 0; i < at.length; i += 2) {
+        const z = w.map.stand(at[i], at[i + 1]), f = this.eye.project(at[i], at[i + 1], z, W, H, this.v)
+        if (f.z > 1) continue
+        const fy = f.y, p = this.eye.project(at[i], at[i + 1], z + 1.9, W, H, this.v), high = Math.max(18, Math.abs(fy - p.y)), wide = high * 0.4 + 6
+        if (x <= p.x - wide || x >= p.x + wide || y <= Math.min(p.y, fy) - 8 || y >= Math.max(p.y, fy) + 8) continue
+        const d = Math.hypot(at[i] - cp.x, z - cp.y, -at[i + 1] - cp.z)
+        if (d < bd) { bd = d; best = { b: b.id, i: i / 2, x: at[i], y: at[i + 1] } }
+      }
+    }
+    return best
   }
   /** a harbour's quay under the pointer */
   portUnder(x: number, y: number): Harbour | null {
@@ -538,6 +571,9 @@ export class Game {
     const h = this.under(x, y), now = performance.now()
     // a foe, with fighters chosen: they go for him (Shift: after what they are at); without, his card
     if (h && h.team !== this.team && this.sel.some((u) => u.kind !== 'builder' && !u.r.mount)) { this.act({ x, y }, false, { add: shift }); return }
+    // a practice dummy, whosever it is: the fighters chosen go at it (a troop before it is still a troop to choose)
+    const D = h && 'r' in h ? null : this.dummyAt(x, y), at = D && this.sel.filter((u) => this.world.practice.can(u))
+    if (D && at!.length) { this.do({ c: 'dummy', u: ids(at!), b: D.b, i: D.i }); this.ping(D.x, D.y, [1, 0.3, 0.2]); this.sound.play('order', 0.45); return }
     if (h) this.sides.follow(h.team)
     if (h && 'plan' in h) {
       if (h.team !== this.team) { if (!shift) { this.chooseBuilding(null); this.ships = [h] } this.sound.play('click', 0.35); return }
@@ -722,7 +758,7 @@ export class Game {
     this.view.self = king
     this.view.hidden = king && this.eye.close ? king.id : 0
     const e = this.sound.ear; e.x = this.eye.focus.x; e.y = -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw; e.pull = this.hero ? 0 : Math.max(0, this.eye.dist - 62)
-    if (this.view.frames % 6 === 0 && this.mouse.in && !this.hero && !this.box) { this.hover = this.under(this.mouse.x, this.mouse.y); this.hoverPort = this.hover ? null : this.portUnder(this.mouse.x, this.mouse.y); this.hoverMine = this.hover || this.hoverPort ? -1 : this.mineUnder(this.mouse.x, this.mouse.y) }
+    if (this.view.frames % 6 === 0 && this.mouse.in && !this.hero && !this.box) { this.hover = this.under(this.mouse.x, this.mouse.y); this.hoverPost = this.post; this.hoverPort = this.hover ? null : this.portUnder(this.mouse.x, this.mouse.y); this.hoverMine = this.hover || this.hoverPort ? -1 : this.mineUnder(this.mouse.x, this.mouse.y) }
     if (this.hero) this.hover = this.hoverPort = null
     this.ground3d(dt)
     this.view.draw(w, this.eye, k, this.paused ? 0 : dt, this.placing?.on ? { b: this.placing, ok: !this.placing.why, plan: this.sites.planning(this.placing) } : null)
@@ -772,13 +808,13 @@ export class Game {
         case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.45); this.view.life.struck(w, e.x, e.y, e.z) } break
         case 'bow': if (see(e.x, e.y)) { S.at('bow', e.x, e.y, 0.3); S.at('arrowFly', e.x, e.y, 0.1, 1.6) } break
         case 'arrowHit': if (see(e.x, e.y)) { S.at('arrowHit', e.x, e.y, 0.4); fx.chips(e.x, e.z, -e.y, 3, [0.6, 0.5, 0.4], 1.6, 0.06) } break
-        case 'stuck': if (see(e.x, e.y)) fx.stick(e.x, e.y, e.z, e.yaw, e.pitch, e.team); break
+        case 'stuck': if (see(e.x, e.y)) { fx.stick(e.x, e.y, e.z, e.yaw, e.pitch, e.team, undefined, w.unit(e.from)?.kind === 'longbowman'); if (e.b) this.view.life.nicked(w, e.b, e.x, e.y, e.z) } break
         case 'splash': if (see(e.x, e.y)) { S.at('arrowGround', e.x, e.y, 0.3); fx.splash(e.x, e.z, -e.y, 0.5) } break
-        case 'arrowWood': if (see(e.x, e.y)) { if (e.kind === 'dummy') { const u = w.unit(e.id!); this.view.life.knock(w, e.x, e.y, u ? e.x - u.x : 1, u ? e.y - u.y : 0, 0.9, 24, -2); if (u) fx.stick(e.x, e.y, e.z, Math.atan2(e.y - u.y, e.x - u.x), Math.atan2(e.z - (u.z + 1.45), Math.hypot(e.x - u.x, e.y - u.y)), u.team, this.view.life.riding(w, e.x, e.y) ?? undefined) } if (e.kind === 'hull') S.at('hitBuilding', e.x, e.y, 0.45); else S.at(e.kind === 'ground' ? 'arrowGround' : 'arrowWood', e.x, e.y, 0.26); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
+        case 'arrowWood': if (see(e.x, e.y)) { if (e.kind === 'dummy') { const u = w.unit(e.id!); this.view.life.knock(w, e.x, e.y, u ? e.x - u.x : 1, u ? e.y - u.y : 0, 0.9, 24, -2); if (u) fx.stick(e.x, e.y, e.z, Math.atan2(e.y - u.y, e.x - u.x), Math.atan2(e.z - (u.z + 1.45), Math.hypot(e.x - u.x, e.y - u.y)), u.team, this.view.life.riding(w, e.x, e.y) ?? undefined, u.kind === 'longbowman') } if (e.kind === 'hull') S.at('hitBuilding', e.x, e.y, 0.45); else S.at(e.kind === 'ground' ? 'arrowGround' : 'arrowWood', e.x, e.y, 0.26); if (e.kind === 'hull') fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
         case 'catapult': if (w.buildings.some((b) => b.x === e.x && b.y === e.y)) { S.at('catapult', e.x, e.y, 0.95, 1, 90); S.at('arrowFly', e.x, e.y, 0.6, 1, 70) } else { S.at('catapult', e.x, e.y, 0.75); S.at('arrowFly', e.x, e.y, 0.5, 1, 60) } break
         case 'winding': if (see(e.x, e.y)) S.at('wood', e.x, e.y, 0.45, 1, 45); break
         case 'blow': { const u = w.unit(e.id!), bash = e.kind === 'bash'; if (u && see(e.x, e.y)) { const yaw = u.on && u.ctrl ? u.ctrl.yaw : bash ? u.aimYaw : u.yaw; if (this.view.life.knock(w, e.x, e.y, Math.cos(yaw), Math.sin(yaw), bash ? 1.9 : 2.3, bash ? 7 : 24, bash ? 0.3 : 0.2)) S.at(bash ? 'arrowWood' : 'hitBuilding', e.x, e.y, bash ? 0.28 : 0.4) } break }
-        case 'boom': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, this.view.life.boom(w, e.x, e.y, e.z) ? 0.95 : 0.7, 1, 90); S.at('catapult', e.x, e.y, 0.6, 1, 60); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < this.eye.span * .52) this.eye.shake = Math.max(this.eye.shake, this.hero ? .76 : .3) } break
+        case 'boom': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, this.view.life.boom(w, e.x, e.y, e.z, e.yaw, e.kind === 'big') ? 0.95 : 0.7, 1, 90); S.at('catapult', e.x, e.y, 0.6, 1, 60); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < this.eye.span * .52) this.eye.shake = Math.max(this.eye.shake, this.hero ? .76 : .3) } break
         case 'death': if (see(e.x, e.y)) { if (e.kind === 'catapult') { S.at('collapse', e.x, e.y, 0.8, 1, 80); fx.chips(e.x, e.z + 1.5, -e.y, 12, [0.5, 0.36, 0.22], 3.4, 0.14); fx.chips(e.x, e.z + 0.9, -e.y, 14, [0.3, 0.18, 0.09], 4.2, 0.2); fx.chips(e.x, e.z + 0.9, -e.y, 8, [0.16, 0.1, 0.06], 3.6, 0.16); fx.dust(e.x, e.z + 0.4, -e.y, 7, 1.6) } else S.at('death', e.x, e.y, 0.5); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
         case 'collapse': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.8); if (e.kind === 'corner') fx.collapse(e.x, e.z, -e.y, 3) } break
         case 'hammer': if (e.kind === 'chop') S.at('arrowWood', e.x, e.y, 0.6, 1, 50); else S.at(Math.random() < 0.15 ? 'wood' : 'hammer', e.x, e.y, 0.34); break
@@ -856,6 +892,7 @@ export class Game {
     if (this.sites.pointed) { const p = this.sites.pointed; M.ring(p.k.x, p.k.y, p.z + 0.05, p.r, [1, 0.8, 0.3], 0.9, 0, 0.16) }
     for (const u of this.sel) M.ring(u.x, u.y, u.z + u.jump * 0, (u.on ? MOUNT.radius * 1.5 : u.r.r) * 1.55, u.platoon ? hex(GROUPS[u.platoon]) : [0.5, 0.95, 0.42])
     if (this.hover && 'r' in this.hover && !this.sel.includes(this.hover) && !this.hover.dead) M.ring(this.hover.x, this.hover.y, this.hover.z, this.hover.r.r * 1.6, this.hover.team !== this.team ? [1, 0.35, 0.25] : [0.95, 0.92, 0.8], 0.6)
+    if (this.hoverPost >= 0 && this.hover && 'level' in this.hover && this.hoverPost < this.hover.guards.length) { const b = this.hover, p = w.guardAt(b, this.hoverPost); M.ring(p.x, p.y, b.z + LOOKOUT, 0.75, b.team !== this.team ? [1, 0.35, 0.25] : [0.95, 0.92, 0.8], 0.6) }
     for (const u of this.sel) { const t = u.order.t === 'attack' ? w.unit(u.order.id) : null; if (t && w.sees(this.team, t)) M.ring(t.x, t.y, t.z, t.r.r * 1.7, [1, 0.3, 0.2], 0.8, 1) }
     // whom they guard, whom they follow, and the ground they shoot at
     const wards = new Set<number>(), aims = new Set<string>()
@@ -927,6 +964,7 @@ export class Game {
       let y = p.y
       if (b.done || w.time - b.hurtAt < 6) { bar(p.x, y, 66, f, b.team !== this.team ? '#e4553c' : f > 0.5 ? '#7fd04e' : '#e9bb3d', 5); y -= 10 }
       if (b.done && b.corners.length && (b === b0 || b === this.hover || w.time - b.hurtAt < 6)) b.corners.forEach((c, i) => { const q = w.cornerAt(b, i), a = P(q.x, q.y, b.z + 9.4); if (a.z < 1) bar(a.x, a.y, 26, c.down ? 0 : c.hp / w.cornerMax(b), c.paid ? '#6fb2ea' : b.team !== this.team ? '#e4553c' : '#7fd04e', 3) })
+      if (b === this.hover && this.hoverPost >= 0 && this.hoverPost < b.guards.length) { const q = w.guardAt(b, this.hoverPost), a = P(q.x, q.y, b.z + LOOKOUT + 2.3); if (a.z < 1) bar(a.x, a.y, 26, b.guards[this.hoverPost].hp / GUARD.hp, b.team !== this.team ? '#e4553c' : '#7fd04e', 3) }
       this.signs.over(B, b, p.x, y)
     }
     if (big < 330) this.signs.paint(B)

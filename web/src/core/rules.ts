@@ -26,6 +26,8 @@ export const TROOPS: Record<UnitKind, Troop> = {
   horse: T({ name: 'Chestnut Horse', hp: 700, dmg: 0, food: 200, time: 60, walk: 11, run: 11, r: 0.73, mount: true, model: 'U_Horse', portrait: 24, at: 'stable', about: 'Heroes, swordsmen, spearmen and archers ride it at 11 metres a second. It takes the blows meant for its rider, and the rider a fifth less.' }),
   lion: T({ name: 'Lion of Judah', plural: 'Lion of Judah', hp: 1200, dmg: 150, vsBuilding: 0, hitAt: 0.36, reach: 2.75, acquire: 2.75, pop: 0, walk: 11, run: 11, r: 0.73, mount: true, model: 'U_Lion', portrait: 27, about: 'Given to a hero who prays seven minutes at the altar. Runs, leaps, flies on seven wingbeats, dives and pounces.' }),
 }
+/** an archer of a Watch Tower's own, up on its lookout (VLTroop.cpp, MakeTowerGuard): lighter than one trained */
+export const GUARD = { hp: 125, dmg: 40, vsBuilding: 0.5 }
 export const TROOP_KINDS = Object.keys(TROOPS) as UnitKind[]
 
 export interface Level {
@@ -79,7 +81,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingRule> = {
     levels: [L(160, 0, 32, 1500, { speed: 1 })],
   },
   tower: {
-    name: 'Watch Tower', model: 'SM_WatchTower', portrait: 18, group: 'Defence', w: [-5.5, 5.5], d: [-5.5, 7.5], h: 20.7, sight: 48, icon: 7, muzzle: 14.5, about: 'Shoots at foes and sees far.',
+    name: 'Watch Tower', model: 'SM_WatchTower', portrait: 18, group: 'Defence', w: [-5.5, 5.5], d: [-5.5, 7.5], h: 20.7, sight: 48, icon: 7, muzzle: 11.85, about: 'Shoots at foes and sees far.',
     levels: [L(160, 0, 54, 1800, { dmg: 35, every: 1.2, range: 43.2, shots: 1 }), L(250, 0, 60, 2300, { dmg: 60, every: 0.95, range: 48.6, shots: 1 }), L(370, 0, 80, 2800, { dmg: 85, every: 0.8, range: 54, shots: 1 })],
   },
   cattower: {
