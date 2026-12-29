@@ -136,7 +136,7 @@ export class Room implements Link {
 }
 /** the last battle he was in: its code and his place, kept when the page is closed */
 export function lastSeat(): { code: string; key: string } | null { try { return JSON.parse(localStorage.getItem('sr-last') ?? 'null') as { code: string; key: string } | null } catch { return null } }
-const forget = () => { try { localStorage.removeItem('sr-last') } catch { /* private window */ } }
+const forget = () => { try { localStorage.removeItem('sr-last'); sessionStorage.removeItem('sr-seat') } catch { /* private window */ } }
 const keepSeat = (code: string, key: string) => { try { sessionStorage.setItem('sr-seat', JSON.stringify({ code, key })) } catch { /* private window */ } }
 export function seat(): { code: string; key: string } | null { try { return JSON.parse(sessionStorage.getItem('sr-seat') ?? 'null') as { code: string; key: string } | null } catch { return null } }
 /** the page's own server, or the one the build was told of */

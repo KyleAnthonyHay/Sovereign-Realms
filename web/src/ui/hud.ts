@@ -80,7 +80,7 @@ export class Hud {
     this.ships.frame(now); this.map.update(now)
     if (now - this.at < 90) return
     this.at = now
-    this.top.update(); if (this.ban.net) this.root.classList.toggle('banned', this.ban.update(g.paused, !!g.setup.players.find((p) => p.id === g.link.me)?.host, g.world.over >= 0)); this.alerts.update(now); this.hints(); this.builds(); this.chosen(); this.men.platoons(this.groups); show(this.groups, !g.hero || g.eye.glass < 0.5); this.men.update(); this.hero.update()
+    this.top.update(); if (this.ban.net) this.root.classList.toggle('banned', this.ban.update(this.ban.net.paused, !!g.setup.players.find((p) => p.id === g.link.me)?.host, g.world.over >= 0)); this.alerts.update(now); this.hints(); this.builds(); this.chosen(); this.men.platoons(this.groups); show(this.groups, !g.hero || g.eye.glass < 0.5); this.men.update(); this.hero.update()
     show(this.dev.root, g.dev && g.orders.dev && !g.hero); if (g.dev && g.orders.dev) this.dev.update()
     this.works.update(now, this.dev.root)
     show(this.wait, g.stalled > 0 && now - g.stalled > 700)
