@@ -8,6 +8,7 @@ import { CUTS } from '../sim/hands.ts'
 import { drawOf, type Unit } from '../sim/world.ts'
 import { BLOCKS, UNPACK, type Models } from './models.ts'
 import { material } from './shade.ts'
+import { flicker } from './lamps.ts'
 
 const VS = UNPACK + /* glsl */ `
 uniform mat4 uPart[4]; uniform int uBone[4]; uniform mat4 uEyeAt;
@@ -35,7 +36,7 @@ void main(){
 /** the blade's way in the sword's own frame */
 const BLADE = new THREE.Vector3(0, 0.541, 0.841)
 const FS = BLOCKS + /* glsl */ `
-uniform float uFlash; uniform vec3 uLitAt;
+uniform float uFlash; uniform vec3 uLitAt; uniform vec4 uTorch; uniform vec3 uTorchCol;
 varying vec3 wP, wN, oP, oN; varying vec4 vT; varying float vGrip;
 void main(){
   vec3 n = normalize(wN), v = normalize(cameraPosition - wP); float slot = floor(vT.w + .5);
@@ -50,6 +51,8 @@ void main(){
   // (his own shadow would lie on it: the sun is asked for a little way off, once for the whole of it)
   float sun = lit(uLitAt, uSun, 1.), ndl = max(dot(n, uSun), 0.);
   vec3 L = uSunCol * ndl * sun + mix(uGround, uSky, .5 + .5 * n.y) + lamps(n, uLitAt) * vec3(.3, .34, .42);
+  // his own torch or lantern, while it burns, is what lights the thing in his hand, and the sun and the moon do not (the original's FPLight and FPFill)
+  if (uTorch.w > 0.) { float nd = dot(n, normalize(uTorch.xyz - wP)); L = mix(L, uTorchCol * (1.7 * max(nd * .7 + .3, 0.) + .1), min(1., uTorch.w)); }
   float rim = pow(1. - max(dot(n, v), 0.), 2.6), side = dot(n, normalize(vec3(uSun.x, .25, uSun.z)));
   float steel = slot == S_METAL ? 1. : slot == S_GOLD ? .7 : 0.;
   vec3 hot = uSunCol * pow(max(dot(n, normalize(uSun + v)), 0.), 28.) * sun * steel * .5;
@@ -152,6 +155,8 @@ export class Hand {
   private bows: Record<string, Bow>
   private swordQ: THREE.Quaternion; private glassQ: THREE.Quaternion
   private litAt = new V3(); private eyeAt = new THREE.Matrix4()
+  /** his own light: where it is held, how far it burns; its colour with its flicker */
+  private torch = new THREE.Vector4(); private torchCol = new V3()
   /** where a loosed arrow leaves the bow, as a point of the world */
   readonly rest = new V3()
   /** a lion's gait, by its id */
@@ -159,7 +164,7 @@ export class Hand {
 
   constructor(models: Models) {
     this.models = models; this.scene.matrixWorldAutoUpdate = false
-    const uniforms = () => ({ uEyeAt: { value: this.eyeAt }, uLitAt: { value: this.litAt }, uFlash: { value: 0 } })
+    const uniforms = () => ({ uEyeAt: { value: this.eyeAt }, uLitAt: { value: this.litAt }, uFlash: { value: 0 }, uTorch: { value: this.torch }, uTorchCol: { value: this.torchCol } })
     const slots = (name: string) => `${models.slots.indexOf(name)}.`
     const make = (name: string, bones: string[], bow: boolean): Held => {
       const m = models.index[name], slot = (n: string) => `${models.slots.indexOf(n)}.`, ids = bones.map((b) => m.bones!.findIndex((q) => q.name === b)), parts = [0, 1, 2, 3].map(() => new THREE.Matrix4())
@@ -196,7 +201,9 @@ export class Hand {
   }
 
   /** `dt` 0: the game is paused, everything stays as it is. `k`: how far between two steps. Returns whether there is something to draw. */
-  update(u: Unit | null, eye: Eye, dt: number, k: number, now: number): boolean {
+  update(u: Unit | null, eye: Eye, dt: number, k: number, now: number, fire?: { burn: number; lantern: boolean; at: THREE.Vector3; seed: number }): boolean {
+    // (a torch 1 / 0.32 / 0.09, a lantern 1 / 0.40 / 0.13, a fifth of flicker, a lantern's a third of that: VLTorch.cpp LightInFirstPerson)
+    if (fire && fire.burn > 0.01) { const f = 1 + 0.2 * (fire.lantern ? 0.35 : 1) * flicker(this.clock, 0.37) * 2; this.torch.set(fire.at.x, fire.at.y, fire.at.z, fire.burn); this.torchCol.set(1, fire.lantern ? 0.4 : 0.32, fire.lantern ? 0.13 : 0.09).multiplyScalar(f) } else this.torch.w = 0
     if (!u || u.dead || !this.item(u)) { this.who = 0; this.trail.clear(); for (const h of Object.values(this.held)) h.mesh.visible = false; return false }
     if (this.who !== u.id) {
       this.who = u.id; this.swap = -1; this.bowUp = 0; this.shown = this.item(u); this.hits = u.hand?.hits ?? 0; this.raise = this.pull = this.string = this.shake = this.pace = this.flash = this.yawRate = this.pitchRate = 0; this.yaw = eye.hyaw; this.pitch = eye.hpitch; this.hurtAt = u.hurtAt; this.swinging = u.swing >= 0; this.released = true; this.pose.fill(0)
@@ -249,7 +256,7 @@ export class Hand {
     const hits = u.hand?.hits ?? 0; if (hits > this.hits && u.swing >= 0) this.kick.v -= 70; this.hits = hits
     // hurt: a short white flash
     this.flash = Math.max(0, this.flash - dt); this.flashGap = Math.max(0, this.flashGap - dt)
-    if (u.hurtAt > this.hurtAt) { this.hurtAt = u.hurtAt; if (!this.flashGap && now - u.hurtAt < 0.3) { this.flash = 0.09; this.flashGap = 0.24 } }
+    if (u.hurtAt > this.hurtAt) { this.hurtAt = u.hurtAt; if (!this.flashGap && now - u.hurtAt < 0.3) { this.flash = 0.09; this.flashGap = 0.15 } }
     // the walk's bob
     const run = u.r.run
     this.pace += ((air ? 0 : clamp(speed / run, 0, 1)) - this.pace) * ease(6)
