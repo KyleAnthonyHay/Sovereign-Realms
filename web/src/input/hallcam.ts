@@ -2,7 +2,7 @@
 // on and the arm at most 2.7 m). The walls are a chart of the castle's mesh at the camera's height (tools/hallcam.mjs),
 // the ceilings the nave's and the aisles'.
 import type * as THREE from 'three'
-import { TEMPLE, floorOf } from '../sim/temple.ts'
+import { TEMPLE, floorOf, type Temples } from '../sim/temple.ts'
 import { BACK, CELL, DEEP, LEFT, ROWS, WIDE } from './hall-cells.ts'
 import type { Building } from '../sim/world.ts'
 
@@ -10,15 +10,16 @@ const BITS = ROWS.split(' ').map((r) => { const out = new Uint8Array(WIDE); for 
 const wall = (x: number, z: number) => { const i = Math.floor((x - LEFT) / CELL), j = Math.floor((z - BACK) / CELL); return j >= 0 && j < DEEP && i >= 0 && i < WIDE && BITS[j][i] === 1 }
 const STEP = 0.1, PROBE = 0.24, LEAST = 0.35
 export class HallCam {
-  /** the castle he stands in, and whether its door is shut */
-  b: Building | null = null; shut = false
+  /** the castle he stands in, and the door as it swings */
+  b: Building | null = null; gates?: Temples
   private f = 1
   private solid(lx: number, lz: number, h: number): boolean {
+    if (this.b && this.gates?.panel(this.b, lx, lz, h + this.b.z, PROBE)) return true
     if (wall(lx, lz)) return h < 11.6
     // (the altar of incense: he who rises from it and looks to the door had the camera inside it)
     if (h < 3.3 && Math.abs(lx) < 1.16 && lz > -4.2 && lz < -1.98) return true
     if (lz > TEMPLE.door + 0.5 || lz < -11.6 || Math.abs(lx) > 9.2) return false
-    return h > (Math.abs(lx) < 5.15 ? 11.5 : 5.9) - PROBE || h < floorOf(lx, lz) + 0.12 || (this.shut && Math.abs(lx) < 2.3 && lz > TEMPLE.door - 0.2 && h < 6.5)
+    return h > (Math.abs(lx) < 5.15 ? 11.5 : 5.9) - PROBE || h < floorOf(lx, lz) + 0.12
   }
   /** the eye (three's axes) drawn in along its arm from the pivot (map axes) to before the first wall */
   readonly keep = (px: number, py: number, pz: number, eye: THREE.Vector3, dt: number) => {

@@ -118,6 +118,7 @@ export class Game {
   paused = false
   /** a menu lies over it: keys and the screen's edge are not for the battle, which may run on between players */
   shut = false
+  private hoverCache = { matrix: new THREE.Matrix4(), fov: 0, x: 0, y: 0, frame: -10 }
   hover: Under | null = null
   /** the pointer is on this archer of the tower under it */
   post = -1; private hoverPost = -1
@@ -383,7 +384,7 @@ export class Game {
       if (p) { this.do({ c: 'ground', u: ids(bows), x: r2(p.x), y: r2(p.y) }); tell(p.x, p.y, [1, 0.55, 0.2]) }
       return
     }
-    if (hit && 'r' in hit && hit.r.mount && !hit.under && (hit.team === this.team || hit.kind === 'horse')) {
+    if (hit && 'r' in hit && hit.r.mount && !hit.under && !hit.ctrl && (hit.team === this.team || hit.kind === 'horse')) {
       if (!us.some((u) => w.mounts.canRide(u, hit.kind === 'horse'))) { this.try(hit.kind === 'lion' ? 'Only a hero rides the Lion of Judah' : 'None of them can ride'); return }
       this.do({ c: 'mount', u: ids(us), id: hit.id }); tell(hit.x, hit.y, [0.95, 0.8, 0.35]); return
     }
@@ -418,21 +419,34 @@ export class Game {
   // ---------------------------------------------------------------- what lies under the pointer
   private ndc(x: number, y: number): [number, number] { return [(x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2] }
   ground(x: number, y: number) { return this.eye.pick(...this.ndc(x, y)) }
+  private hoverAtPointer() {
+    const { x, y } = this.mouse, a = this.hoverCache, cam = this.eye.cam
+    if (this.hero || !this.mouse.in || this.box || this.shut || document.elementFromPoint(x, y) !== this.view.gl.domElement) {
+      this.hover = this.hoverPort = null; this.hoverMine = this.hoverPost = -1; a.frame = -10; return
+    }
+    if (!this.hover?.dead && x === a.x && y === a.y && cam.fov === a.fov && this.view.frames - a.frame < 4 && a.matrix.equals(cam.matrixWorld)) return
+    a.frame = this.view.frames; a.x = x; a.y = y; a.fov = cam.fov; a.matrix.copy(cam.matrixWorld)
+    this.hover = this.under(x, y); this.hoverPost = this.post
+    this.hoverPort = this.hover ? null : this.portUnder(x, y); this.hoverMine = this.hover || this.hoverPort ? -1 : this.mineUnder(x, y)
+  }
   /** `near`: metres along the way before anything counts */
   under(x: number, y: number, near = 0): Under | null {
     const w = this.world, W = innerWidth, H = innerHeight, cp = this.eye.cam.position, tan = Math.tan((this.eye.cam.fov * Math.PI) / 360)
-    let best: Unit | null = null, bd = 1e9, own = false
+    const k = this.acc / DT
+    let best: Unit | null = null, bd = 1e9, direct = false
     this.post = -1
     for (const u of w.units) {
       if (u.dead || u.under || u.rider || (this.hero && u === this.view.self) || (u.team !== this.team && !w.sees(this.team, u))) continue
-      const p = this.eye.project(u.x, u.y, u.z + u.jump + (u.on ? 1.9 : u.r.siege ? 1.2 : 0.9), W, H, this.v)
-      if (p.z > 1) continue
-      const dist = Math.hypot(u.x - cp.x, u.z - cp.y, -u.y - cp.z)
+      const X = u.px + (u.x - u.px) * k, Y = u.py + (u.y - u.py) * k, Z = u.pz + (u.z - u.pz) * k + hopOf(u, k)
+      const half = u.r.mount ? 0.85 : u.r.siege ? 1.1 : 0.9, dist = Math.hypot(X - cp.x, Z + half - cp.y, -Y - cp.z)
       if (dist < near - 1) continue
-      const s = (H * (u.r.siege ? 1.9 : 0.95) * 0.3839) / Math.max(0.1, dist * tan), dx = (p.x - x) / Math.max(9, s), dy = (p.y - y) / Math.max(12, s * 1.35), d = dx * dx + dy * dy
-      // (a foe is caught in a margin about him too, 1.2 times as large; but one's own whom the pointer is on comes first: VLKing.cpp EnemyPickScale)
-      const on = d < 1, foe = u.team !== this.team && u.kind !== 'horse' && !this.hero
-      if ((on || (foe && d < 1.44)) && (on === own ? d < bd : on)) { bd = d; best = u; own = on }
+      const foot = this.eye.project(X, Y, Z, W, H, this.v); if (foot.z > 1) continue
+      const fy = foot.y, head = this.eye.project(X, Y, Z + half * 2 + (u.on && !w.unit(u.on)?.fly ? 0.9 : 0), W, H, this.v)
+      if (head.z > 1) continue
+      const tall = Math.abs(head.y - fy), wide = Math.max(tall, 18) * 0.45 + 6, dx = Math.abs(x - head.x), dy = Math.abs(y - (head.y + fy) / 2), h = tall / 2 + 8
+      // Any direct hit wins over an enemy's extra margin. Within either, take the nearest to the eye.
+      const on = dx < wide && dy < h, foe = !this.hero && u.team >= 0 && u.team !== this.team
+      if ((on || foe && dx < wide * 1.2 && dy < h * 1.2) && (on === direct ? dist < bd : on)) { bd = dist; best = u; direct = on }
     }
     // (the archers on a tower are pointed at like troops; what is done about them is done about the tower)
     if (!best) for (const b of w.buildings) if (b.guards.length && (b.team === this.team || w.spots1(this.team, b.cx, b.cy))) for (let i = 0; i < b.guards.length; i++) {
@@ -443,7 +457,7 @@ export class Game {
     const [nx, ny] = this.ndc(x, y)
     this._ray.setFromCamera(this._ndc2.set(nx, ny), this.eye.cam)
     // (one's own men on a deck leave the ship to be chosen; a foe there is taken by a ray through his body)
-    const man = this.helm.man(this._ray.ray.origin, this._ray.ray.direction, best ? Math.hypot(best.x - cp.x, best.z - cp.y, -best.y - cp.z) : 1e9)
+    const man = this.helm.man(this._ray.ray.origin, this._ray.ray.direction, direct ? bd : 1e9)
     if (man ?? best) return man ?? best
     // the walls: a ray through each building's own box
     const o = this._ray.ray.origin, d = this._ray.ray.direction, box = this._box, hit = this._hit, lray = this._lray
@@ -817,8 +831,7 @@ export class Game {
     this.view.self = king
     this.view.hidden = king && this.eye.close ? king.id : 0
     const e = this.sound.ear; e.x = king ? king.px + (king.x - king.px) * k : this.eye.focus.x; e.y = king ? king.py + (king.y - king.py) * k : -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw; e.pull = this.hero ? 0 : Math.max(0, 656 * (this.eye.z ** 2 - 0.18 ** 2))
-    if (this.view.frames % 6 === 0 && this.mouse.in && !this.hero && !this.box) { this.hover = this.under(this.mouse.x, this.mouse.y); this.hoverPost = this.post; this.hoverPort = this.hover ? null : this.portUnder(this.mouse.x, this.mouse.y); this.hoverMine = this.hover || this.hoverPort ? -1 : this.mineUnder(this.mouse.x, this.mouse.y) }
-    if (this.hero) this.hover = this.hoverPort = null
+    this.hoverAtPointer()
     this.ground3d(dt, k)
     this.view.draw(w, this.eye, k, this.paused ? 0 : dt, this.placing?.on ? { b: this.placing, ok: !this.placing.why, plan: this.sites.planning(this.placing) } : null)
     this.view.steps.play(w, this.sound, this.view.fx, king?.id ?? 0, this.eye.focus.x, -this.eye.focus.z, this.eye.span)
@@ -838,7 +851,7 @@ export class Game {
     const w = this.world, B = this.view.beasts, at = { x: u.px + (u.x - u.px) * k, y: u.py + (u.y - u.py) * k, z: u.pz + (u.z - u.pz) * k }
     if (u.fly) return { ...at, arm: 8.5 + 4 * B.spread(u.id), free: true, eyes: 1.69, ahead: this.first ? 0.54 : 0, nod: this.first ? 0 : NOD * B.pressed(u.id) }
     // (in the Temple the camera keeps close to him, and stops at the masonry)
-    if (!u.on && !u.rider && !u.roof) { const t = w.temples.at(u.x, u.y); if (t && Math.abs(t.x) < 10.8 && t.z > -13.5 && t.z < 10.9 && at.z - t.b.z < 11.2) { this.hallcam.b = t.b; this.hallcam.shut = w.temples.shut(t.b); return { ...at, jump: hopOf(u, k), most: 2.7, hold: this.hallcam.keep } } }
+    if (!u.on && !u.rider && !u.roof) { const t = w.temples.at(at.x, at.y), jump = hopOf(u, k); if (t && Math.hypot(t.x, t.z) <= 16 && Math.abs(t.x) < 10.8 && t.z > -13.5 && t.z < 10.9 && at.z + jump - t.b.z < 11.2) { this.hallcam.b = t.b; this.hallcam.gates = w.temples; return { ...at, jump, most: 2.7, hold: this.hallcam.keep } } }
     if (!u.on) return { ...at, jump: hopOf(u, k) + (u.rider ? this.view.ships.lift(w, u) : 0) }
     const s = B.seat(u.on), m = w.unit(u.on), lion = m?.kind === 'lion', c = Math.cos(u.yaw), n = Math.sin(u.yaw)
     if (s) { at.x += s.x * c + s.y * n; at.y += s.x * n - s.y * c }
