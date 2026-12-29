@@ -54,8 +54,19 @@ export class Hands {
   take(u: Unit) { u.hand = undefined; this.of(u); u.was = 3; if (u.fly) { u.fly.clock = 0; u.fly.tap = -1 } if (u.bow) { u.bow = 0; u.swing = -1 } }
   /** F: the sword out, or away */
   draw(u: Unit) { const h = this.of(u); if (u.r.ranged || u.fly || u.swing >= 0) return; h.out = !h.out; h.rest = 0; h.more = false }
-  /** a drawn bow is let down (he turned to commanding, or to the menu) */
-  lower(u: Unit) { if (u.bow > 0 && u.bow < 4) { u.bow = 0; u.swing = -1; this.of(u).wait = true } }
+  /** On a deck or in flight the usual ground tick won't clear a player's draw. */
+  free(u: Unit) {
+    u.ctrl = null
+    if (u.bow) { u.bow = u.was = 0; u.swing = -1; u.hand = undefined }
+  }
+  /** The menu cancels even the next shot. Command mode only lets down a locked bow. */
+  lower(u: Unit, locked = false) {
+    if (!u.r.ranged) return
+    const h = this.of(u)
+    if (locked && u.bow !== 3 && h.next !== 3) return
+    h.next = 0; h.wait = true
+    if (u.bow > 0 && u.bow < 4) { u.bow = 0; u.swing = -1 }
+  }
   /** 0..1 how soon the next click follows on, or how far the bow is drawn; -1: nothing to show */
   fill(u: Unit): number {
     const h = u.hand

@@ -16,6 +16,17 @@ const start = (opt = {}) => {
   return { w, o, run, x, y, hold, seen, shots: () => seen.filter((e) => e === 'bow').length }
 }
 
+test('command mode releases a held draw, cancels a lock, and the menu cancels a second shot', () => {
+  const { w, o, run, x, y, hold, shots } = start(), j = w.spawn('jonathan', 0, x, y)
+  const lower = (locked?: 1) => o.apply(0, 1, { c: 'lower', id: j.id, locked })
+  hold(j, 0, 0); run(0.1); hold(j, 0, 1); run(1); lower(1); hold(j, 0, 0); run(0.05)
+  assert.equal(shots(), 1)
+  hold(j, 0, 1); run(0.05); lower(); hold(j, 0, 0); run(1); assert.equal(shots(), 1)
+  hold(j, 0, 1); run(1); hold(j, 1, 1); run(0.05); assert.equal(j.bow, 3)
+  lower(1); hold(j, 0, 0); run(1); assert.equal(shots(), 1)
+  hold(j, 0, 1); run(1); o.drop(1); assert.equal(j.bow, 0); assert.equal(j.swing, -1)
+})
+
 test('Jonathan in hand: held he keeps it drawn, let go he looses, early he finishes the draw, locked he waits', () => {
   const { w, run, x, y, hold, shots } = start(), j = w.spawn('jonathan', 0, x, y), foe = w.spawn('builder', 1, x + 14, y)
   hold(j, 0, 0); run(0.05); hold(j, 0, 1); run(3)

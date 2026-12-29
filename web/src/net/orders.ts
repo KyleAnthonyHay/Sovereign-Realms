@@ -30,7 +30,7 @@ export type Act =
   | { c: 'upgrade' | 'demolish' | 'turn'; b: number } | { c: 'auto'; b: number; k?: UnitKind } | { c: 'repair'; u: number[] } | { c: 'door'; id: number }
   | { c: 'train'; b: number; k: UnitKind; n?: number } | { c: 'untrain'; b: number; i: number }
   | { c: 'rally'; b: number; x: number; y: number }
-  | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number; d?: number; b?: 0 | 1; k?: number; g?: 1; e?: 1; v?: BowView; p?: [number, number, number] } | { c: 'jump' | 'draw' | 'lower'; id: number }
+  | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number; d?: number; b?: 0 | 1; k?: number; g?: 1; e?: 1; v?: BowView; p?: [number, number, number] } | { c: 'jump' | 'draw'; id: number } | { c: 'lower'; id: number; locked?: 1 }
   | { c: 'follow'; id: number; u: number[]; s?: Shape } | { c: 'unfollow'; id: number }
   | { c: 'board' | 'storm'; u: number[]; s: number }
   | { c: 'unload'; s: number; x?: number; y?: number }
@@ -96,7 +96,7 @@ export class Orders {
       case 'pace': if (slot > 0) P.of[team][slot].together = !!m.on; w.command.setPace(us, !!m.on); break
       case 'call': { const h = w.unit(m.id); if (h && h.team === team && h.r.hero && h.kind !== 'spy') P.call(h, us, !!m.on); break }
       case 'dismiss': for (const u of us) w.dismiss(u); break
-      case 'free': for (const u of us) if (this.hands.get(u.id) === player) { u.ctrl = null; this.hands.delete(u.id) } break
+      case 'free': for (const u of us) if (this.hands.get(u.id) === player) { w.hands.free(u); this.hands.delete(u.id) } break
       case 'stance': if (STANCES.includes(m.s)) for (const u of us) { u.stance = m.s; u.homeX = u.x; u.homeY = u.y } break
       case 'place': if (num(m.x, m.y, m.r) && BUILDINGS[m.k]?.group) said(w.place(team, m.k, m.x, m.y, m.r, us, !!m.q)); break
       case 'claim': if (w.map.meta.mines[m.i]) said(w.claim(team, m.i, us, !!m.q)); break
@@ -118,7 +118,7 @@ export class Orders {
         u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0, look: !!m.g, eyes: !!m.e, view: m.e && u.r.ranged && m.v && validView(m.v) ? [...m.v] : undefined, aim: Array.isArray(m.p) && m.p.length === 3 && num(...m.p) && hyp(m.p[0] - u.x, m.p[1] - u.y, m.p[2] - u.z) < 900 ? [m.p[0], m.p[1], m.p[2]] : null }; break
       }
       case 'jump': { const u = w.unit(m.id); if (u?.ctrl && this.hands.get(u.id) === player) w.hands.jump(u); break }
-      case 'draw': case 'lower': { const u = w.unit(m.id); if (u?.ctrl && this.hands.get(u.id) === player) w.hands[m.c](u); break }
+      case 'draw': case 'lower': { const u = w.unit(m.id); if (u?.ctrl && this.hands.get(u.id) === player) { if (m.c === 'lower') w.hands.lower(u, !!m.locked); else w.hands.draw(u) } break }
       case 'follow': { const h = w.unit(m.id); if (h && h.team === team && !h.r.mount) { w.command.follow(us, h.id, shape); if (h.platoon && us.some((u) => u.platoon === h.platoon)) P.lead(h) } break }
       case 'unfollow': { const h = w.unit(m.id); if (h?.team === team) w.command.unfollow(h.id); break }
       case 'board': { const s = w.ship(m.s); if (s && s.team === team && us.length) w.fleet.board(us, s); break }
@@ -147,7 +147,7 @@ export class Orders {
     }
   }
   /** a player went away: his hero is his own man again */
-  drop(player: number) { for (const [id, p] of this.hands) if (p === player) { const u = this.w.unit(id); if (u) { u.ctrl = null; this.was.set(player, id) } this.hands.delete(id) } }
+  drop(player: number) { for (const [id, p] of this.hands) if (p === player) { const u = this.w.unit(id); if (u) { this.w.hands.free(u); this.was.set(player, id) } this.hands.delete(id) } }
 
   /** each step, before the world's own */
   step() { for (const id of this.hands.keys()) if (!this.w.unit(id)) this.hands.delete(id) }

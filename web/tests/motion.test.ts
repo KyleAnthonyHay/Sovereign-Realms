@@ -15,6 +15,14 @@ function start(kind: Unit['kind'] = 'king') {
   const jump = () => o.apply(0, 1, { c: 'jump', id: u.id })
   set(); run(); return { u, w, x, y, set, run, jump }
 }
+test('a mount order cannot take a Lion out of a pilot’s hands', () => {
+  const { w, u, x, y, run } = start('lion'), rider = w.spawn('king', 0, x + 1, y)
+  w.mounts.order([rider], u); assert.equal(rider.order.t, 'idle')
+  assert.equal(w.mounts.approach(rider, u.id), null)
+  assert.equal(w.mounts.board(rider, u), false)
+  run(); assert.ok(u.ctrl); assert.equal(u.under, 0)
+})
+
 test('analog pace, launch and coasting with the keys released', () => {
   const { u, set, run, jump } = start()
   set(1); run(); assert.ok(Math.abs(u.vx - 1.2) < 1e-6)

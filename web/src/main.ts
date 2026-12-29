@@ -93,7 +93,7 @@ async function begin() {
   let redo: (() => void) | null = null
   /** what Esc does while this sheet is up */
   let esc: (() => void) | null = null
-  const open = (e: HTMLElement | null, back: (() => void) | null = null) => { redo = null; esc = back; sheet?.remove(); sheet = e; if (game) game.shut = !!e; if (e) { ui.append(e); e.querySelector<HTMLElement>('[data-first]')?.focus() } }
+  const open = (e: HTMLElement | null, back: (() => void) | null = null) => { redo = null; esc = back; sheet?.remove(); sheet = e; if (game) { if (e && !game.shut) game.led.menu(); game.shut = !!e } if (e) { ui.append(e); e.querySelector<HTMLElement>('[data-first]')?.focus() } }
   const big = (t: string, f: () => void, cls = '') => h('button.big' + cls, { onclick: () => { sound.play('click', 0.6); f() } }, t)
   const seg = <T,>(all: readonly (readonly [T, string])[], now: T, on: (v: T) => void, off = false) => { const e = h('div.seg'); const draw = (v: T) => e.replaceChildren(...all.map(([k, t]) => h('button' + (k === v ? '.on' : ''), { disabled: off, onclick: () => { draw(k); on(k); sound.play('click', 0.5) } }, t))); draw(now); return e }
   const veil = (kids: (Node | null)[], clear = false) => h('div.veil' + (clear ? '.clear' : ''), null, ...kids)

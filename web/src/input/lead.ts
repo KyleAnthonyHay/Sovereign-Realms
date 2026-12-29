@@ -60,7 +60,7 @@ export class Lead {
     if (!this.free(u)) { g.try('Another player leads him'); return false }
     const current = this.last ? g.world.unit(this.last) : g.king
     if (u.rider && current && !current.dead && current !== u) { g.try(`${u.r.name} is aboard the ship: disembark first`); return false }
-    if (was) { if (was.ctrl) g.do({ c: 'free', u: [was.id] }); if (was.r.hero && g.world.command.followers(was.id).length) g.do({ c: 'unfollow', id: was.id }) }
+    if (was) { g.do({ c: 'free', u: [was.id] }); if (was.r.hero && g.world.command.followers(was.id).length) g.do({ c: 'unfollow', id: was.id }) }
     e.show(null)
     g.hero = true; this.id = this.last = u.id; g.placing = null; g.mode = null; g.draft = []; g.keys.clear(); g.ships = []; g.port = null; g.bld = null
     this.sent = ''; this.cmd = this.chain = this.drafted = this.latch = false; this.hit.clear(); this.alt.clear(); this.mid = false; this.quiet = 0
@@ -87,7 +87,7 @@ export class Lead {
   leave() {
     const g = this.g, u = this.unit, e = g.eye
     if (!g.hero) return
-    if (u?.ctrl) g.do({ c: 'free', u: [u.id] })
+    if (u) g.do({ c: 'free', u: [u.id] })
     g.hero = false; this.from = null; this.backPose = undefined; this.cmd = this.chain = this.freed = false; this.hint = null; g.mode = null; g.draft = []; g.keys.clear(); this.tele = { a: 0, b: 0, t: 1 }; e.tele = 0
     e.enter(false); e.go(e.x, e.y, true)
     if (document.pointerLockElement) document.exitPointerLock()
@@ -154,11 +154,16 @@ export class Lead {
     if (this.cmd) { this.command(false); return true }
     return false
   }
+  menu() {
+    const g = this.g, k = this.unit
+    if (g.hero && k?.r.ranged) g.do({ c: 'lower', id: k.id })
+    this.hit.clear(); this.alt.clear(); g.keys.delete('alt'); g.keys.delete('hit'); this.mid = false
+  }
   command(on: boolean) {
     const g = this.g, k = this.unit
     if (on === this.cmd) return
     this.cmd = on; this.chain = false; this.click.id = 0; if (g.mode) this.undraft(); if (!on) g.ships = []
-    if (on && k && k.bow > 0 && k.bow < 4) g.do({ c: 'lower', id: k.id })
+    if (on && k?.r.ranged) g.do({ c: 'lower', id: k.id, locked: 1 })
     this.alt.clear(); g.keys.delete('alt'); g.sound.play('click', 0.5)
   }
   private patrol(k: Unit) {
@@ -333,6 +338,7 @@ export class Lead {
     if (!g.hero) return
     const k = this.unit
     if (!k) { this.fell(); return }
+    if (!this.free(k)) { this.leave(); return }
     if (w.tick !== this.told) { this.told = w.tick; this.steer(k) }
   }
   /** what the picture needs of him: the lens, the glass, the hint */

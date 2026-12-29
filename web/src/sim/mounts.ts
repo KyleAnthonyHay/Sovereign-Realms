@@ -121,7 +121,7 @@ export class Mounts {
   /** riders to the mounts of one kind near the one that was clicked, each to the nearest */
   order(us: Unit[], at: Unit) {
     const w = this.w, horse = at.kind === 'horse'
-    const men = us.filter((u) => this.canRide(u, horse) && !u.on && !u.rider), free = (m: Unit) => !m.under && !m.dead && m.kind === at.kind
+    const men = us.filter((u) => this.canRide(u, horse) && !u.on && !u.rider), free = (m: Unit) => !m.under && !m.dead && !m.ctrl && m.kind === at.kind
     if (!men.length || !free(at)) return
     const herd = [at, ...(horse ? w.units.filter((m) => m !== at && free(m) && (m.team === at.team) && hyp(m.x - at.x, m.y - at.y) < 24).sort((a, b) => hyp(a.x - at.x, a.y - at.y) - hyp(b.x - at.x, b.y - at.y) || a.id - b.id) : [])]
     let n = 0
@@ -139,8 +139,9 @@ export class Mounts {
   /** where the mount he was sent to stands, or null when he is up or it is taken */
   approach(u: Unit, id: number): { x: number; y: number } | null {
     const m = this.w.unit(id)
-    if (!m || m.under || u.on) return null
-    if (hyp(m.x - u.x, m.y - u.y) <= MOUNT.near && Math.abs(m.z - u.z) < 2.5) { if (!this.deepFor(u, m)) this.board(u, m); return null }
+    if (!m || m.under || m.ctrl || u.on || u.rider) return null
+    const dx = m.x - u.x, dy = m.y - u.y, dz = m.z + m.jump - u.z
+    if (!u.jump && u.vz <= 0 && hyp(dx, dy, dz) <= MOUNT.near && !this.w.lines.trace(u.x, u.y, u.z + 0.85, dx, dy, dz)) { if (!this.deepFor(u, m)) this.board(u, m); return null }
     return m
   }
   /** Shift or Z beside a mount: the nearest he may take; with Shift a hero may take the seat of one of his own troops */
@@ -172,7 +173,7 @@ export class Mounts {
   }
   board(u: Unit, m: Unit): boolean {
     const w = this.w
-    if (u.on || m.under || m.dead || u.dead || !this.canRide(u, m.kind === 'horse') || (m.team !== u.team && m.kind !== 'horse')) return false
+    if (u.on || u.rider || m.ctrl || m.under || m.dead || u.dead || !this.canRide(u, m.kind === 'horse') || (m.team !== u.team && m.kind !== 'horse')) return false
     if (m.team !== u.team) { w.emit({ e: 'note', team: m.team, text: 'A horse was stolen by the enemy.', bad: true }); w.emit({ e: 'note', team: u.team, text: 'Enemy horse captured.' }); m.team = u.team; m.platoon = 0; w.recount() }
     const c = u.ctrl
     w.give(m, { t: 'idle' }); w.give(u, { t: 'idle' }); u.ctrl = c; m.ctrl = null
