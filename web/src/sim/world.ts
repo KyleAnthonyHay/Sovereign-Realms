@@ -1127,7 +1127,7 @@ export class World {
         if (!k) this.next(u)
         else if (hyp(k.x - u.x, k.y - u.y) < k.reach) {
           u.working = true; u.yaw = turn(u.yaw, atan2(k.y - u.y, k.x - u.x), 8 * DT)
-          if ((this.tick + u.look * 3) % RULES.hammer === 0) this.emit({ e: 'hammer', x: u.x, y: u.y, z: u.z + 1, ...(o.i >= 0 ? { kind: 'chop' } : {}) })
+          if ((this.tick + u.look * 3) % RULES.hammer === 0) this.emit({ e: 'hammer', x: u.x, y: u.y, z: u.z + 1, ...(o.i >= 0 ? { kind: 'chop' } : { kind: 'rock' }) })
           this.works.work(u, o.i)
         } else { const w = this.follow(u, this.fieldTo(k.x, k.y), k.x, k.y); if (w) { gx = w[0] - u.x; gy = w[1] - u.y; want = r.walk } if (u.stuck > 60) this.next(u) }
       } else if (o.t === 'mount' || o.t === 'pray') {

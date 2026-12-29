@@ -31,7 +31,11 @@ export class Sound {
     const c = (this.ctx = new AudioContext())
     this.master = c.createGain(); this.sfx = c.createGain(); this.amb = c.createGain()
     const lim = c.createDynamicsCompressor(); lim.threshold.value = -14; lim.ratio.value = 6
-    this.sfx.connect(this.master); this.amb.connect(this.master); this.master.connect(lim); lim.connect(c.destination); this.apply()
+    this.sfx.connect(this.master); this.amb.connect(this.master); // (the limiter lets a blow's first milliseconds through: what would pass full scale is bent under it; below 0.8 nothing is touched)
+    const half = c.createGain(), soft = c.createWaveShaper(), bend = new Float32Array(2049); half.gain.value = 0.5
+    for (let i = 0; i < 2049; i++) { const x = (i - 1024) / 512, m = Math.abs(x); bend[i] = Math.sign(x) * (m < 0.8 ? m : 0.8 + 0.2 * Math.tanh((m - 0.8) / 0.2)) }
+    soft.curve = bend
+    this.master.connect(lim); lim.connect(half); half.connect(soft); soft.connect(c.destination); this.apply()
     this.music.attach(c)
     const list = (await (await fetch(BASE + 'audio/list.json')).json()) as Record<string, number>
     await Promise.all(Object.entries(list).map(async ([n, k]) => {
