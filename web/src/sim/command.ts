@@ -243,7 +243,7 @@ export class Command {
     const w = this.w, busy = (u: Unit) => u.order.t !== 'idle' && !(u.order.t === 'move' && u.order.home)
     for (let i = this.chains.length - 1; i >= 0; i--) {
       const c = this.chains[i], us: Unit[] = []
-      for (const id of c.us) { const u = w.unit(id); if (u && !u.ctrl && !u.rider && !u.praying) us.push(u) }
+      for (const id of c.us) { const u = w.unit(id); if (u && !u.rider && !u.praying) us.push(u) }
       c.us = us.map((u) => u.id)
       if (!us.length) { this.chains.splice(i, 1); continue }
       if ((c.settle -= dt) > 0) continue
@@ -334,7 +334,7 @@ export class Command {
     const w = this.w
     for (let i = this.marches.length - 1; i >= 0; i--) {
       const m = this.marches[i], us: Unit[] = []
-      for (const id of m.us) { const u = w.unit(id); if (!u) continue; if (u.ctrl || u.rider || (u.order.t !== 'move' && u.order.t !== 'amove' && (u.order.t !== 'attack' || this.off(u, u.order.id) <= this.engage(u)))) { u.pace = 0; continue } us.push(u) }
+      for (const id of m.us) { const u = w.unit(id); if (!u) continue; if (u.rider || (u.order.t !== 'move' && u.order.t !== 'amove' && (u.ctrl || u.order.t !== 'attack' || this.off(u, u.order.id) <= this.engage(u)))) { u.pace = 0; continue } us.push(u) }
       m.us = us.map((u) => u.id)
       if (us.length < 2) { for (const u of us) u.pace = 0; this.marches.splice(i, 1); continue }
       const on = us.filter((u) => { if (w.mark(u.target)) { u.pace = 0; return false } return true })
@@ -432,7 +432,7 @@ export class Command {
     const w = this.w
     for (let i = this.routes.length - 1; i >= 0; i--) {
       const r = this.routes[i], us: Unit[] = []
-      for (const id of r.us) { const u = w.unit(id); if (u && !u.rider && !u.ctrl) us.push(u) }
+      for (const id of r.us) { const u = w.unit(id); if (u && !u.rider) us.push(u) }
       r.us = us.map((u) => u.id)
       if (!us.length) { this.routes.splice(i, 1); continue }
       r.settle -= dt

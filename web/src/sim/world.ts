@@ -1121,15 +1121,7 @@ export class World {
       const o = u.order, spin = (r.siege ? STONE.turn : 9) * DT, mark = u.moveTarget ? this.unit(u.moveTarget) : null
       if (u.swing >= 0 && !mark) { u.swing += DT; if (u.swing > 0.8) u.swing = -1 }
       if (o.t === 'move' || o.t === 'amove') {
-        const p = this.way(u, o)
-        if (p) { gx = p[0] - u.x; gy = p[1] - u.y; want = u.pace || (o.walk ? r.walk : r.run) } else {
-        const d = hyp(o.x - u.x, o.y - u.y)
-        // (held within a pace of his spot he is there; two paces the second time)
-        const held = u.stuck > 12 && d < 2.3
-        if (d < 0.5 || (held && (d < 1.4 || u.held))) this.next(u)
-        else if (held) { u.held = 1; u.stuck = 0; u.wayAt = -99 }
-        else { const w = this.follow(u, o.f, o.x, o.y); if (w) { gx = w[0] - u.x; gy = w[1] - u.y; want = Math.min(u.pace || (o.walk ? r.walk : r.run), w[0] === o.x ? Math.max(1.6, d * 3.4) : 99) } }
-        }
+        const g = this.walkOrder(u, o); gx = g.x; gy = g.y; want = g.v
         // a bow shoots on her way, and goes slowly until the arrow has left
         if (mark && r.ranged) { if (u.swing < 0 && u.cool <= 0) { if (this.lines.sees(u, mark)) { u.swing = 0; u.struck = false } else u.cool = LINE.walking } if (u.swing >= 0) { u.aimYaw = atan2(mark.y - u.y, mark.x - u.x); if (!u.struck && !u.on) want = Math.min(want, r.walk * DRAW_PACE); shot = mark } }
       } else if (o.t === 'board') {
@@ -1166,6 +1158,22 @@ export class World {
     }
     this.travel(u, gx, gy, want)
     this.free(u, foe, want)
+  }
+  /** Possessing a hero on the march leaves his route in place until he is steered. */
+  walkOrder(u: Unit, o: Extract<Order, { t: 'move' | 'amove' }>) {
+    const g = this.go, p = this.way(u, o), speed = u.pace || (o.walk ? u.r.walk : u.r.run)
+    g.x = g.y = g.v = 0
+    if (p) this.head(u, p, speed)
+    else {
+      const d = hyp(o.x - u.x, o.y - u.y), held = u.stuck > 12 && d < 2.3
+      if (d < 0.5 || (held && (d < 1.4 || u.held))) this.next(u)
+      else if (held) { u.held = 1; u.stuck = 0; u.wayAt = -99 }
+      else {
+        const w = this.follow(u, o.f, o.x, o.y)
+        if (w) this.head(u, w, Math.min(speed, w[0] === o.x ? Math.max(1.6, d * 3.4) : 99))
+      }
+    }
+    return g
   }
   private readonly go = { x: 0, y: 0, v: 0 }
   private head(u: Unit, p: [number, number] | null, v: number) { if (p) { this.go.x = p[0] - u.x; this.go.y = p[1] - u.y; this.go.v = v } }
@@ -1423,7 +1431,7 @@ export class World {
     }
     const rank = this.rank(u)
     const L = hyp(gx, gy), r = u.r, rr = u.on ? MOUNT.radius : r.r
-    if (u.on && want && (u.ctrl || (!u.pace && !u.ride && want >= r.walk * 0.95))) want = MOUNT.speed
+    if (u.on && want && !u.pace && (u.ctrl || (!u.ride && want >= r.walk * 0.95))) want = MOUNT.speed
     let vx = 0, vy = 0
     if (want && L > 0.01) { vx = (gx / L) * want; vy = (gy / L) * want }
     if (want && this.map.water(u.x, u.y) > -50) { const k = wadePace(this, u, vx, vy); vx *= k; vy *= k }

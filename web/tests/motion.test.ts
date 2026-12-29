@@ -13,8 +13,19 @@ function start(kind: Unit['kind'] = 'king') {
   const set = (x = 0, h: 0 | 1 = 0, a = 0) => o.apply(0, 1, { c: 'hero', id: u.id, x, y: 0, r: 1, h, a })
   const run = (n = 1) => { while (n-- > 0) { o.step(); w.step() } }
   const jump = () => o.apply(0, 1, { c: 'jump', id: u.id })
-  set(); run(); return { u, w, x, y, set, run, jump }
+  set(); run(); return { u, w, o, x, y, set, run, jump }
 }
+test('a hero follows his waypoints and queued move until the player steers', () => {
+  const { w, u, o, x, y, set, run } = start()
+  o.apply(0, 1, { c: 'free', u: [u.id] })
+  w.give(u, { t: 'move', x: x + 5, y, f: null, way: [[x + 3, y]] })
+  w.move([u], x + 14, y, false, true)
+  set(0.2); run(6)
+  assert.equal(u.order.t, 'move'); assert.ok(u.x > x && w.command.chainOf(u))
+  run(27); assert.ok(u.x > x + 5 && u.ctrl && w.command.chainOf(u))
+  set(-1); run()
+  assert.equal(u.order.t, 'idle'); assert.equal(w.command.chainOf(u), null)
+})
 test('a mount order cannot take a Lion out of a pilot’s hands', () => {
   const { w, u, x, y, run } = start('lion'), rider = w.spawn('king', 0, x + 1, y)
   w.mounts.order([rider], u); assert.equal(rider.order.t, 'idle')

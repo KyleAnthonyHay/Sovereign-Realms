@@ -82,11 +82,15 @@ export class Hands {
     const w = this.w, c = u.ctrl!, r = u.r, m = hyp(c.x, c.y)
     if (w.temples.guard(u)) return
     this.blow(u)
+    const o = u.order, route = m <= 0.2 && (o.t === 'move' || o.t === 'amove') ? w.walkOrder(u, o) : null
+    const d = route && hyp(route.x, route.y), x = route && d ? route.x / d : c.x, y = route && d ? route.y / d : c.y
     const aim = u.on && u.r.ranged && !this.turnsHorse(u) ? null : this.facing(u)
     if (aim !== null) u.yaw = turn(u.yaw, aim, (u.bow && u.bow < 5 ? BOW_TURN : TURN) * DT)
-    else if (m > 0.2) u.yaw = turn(u.yaw, atan2(c.y, c.x), 620 * Math.PI / 180 * DT)
+    else if (m > 0.2 || route?.v) u.yaw = turn(u.yaw, atan2(y, x), 620 * Math.PI / 180 * DT)
     else if (c.look && !u.on) u.yaw = turn(u.yaw, c.yaw, 9.4248 * DT)        // (standing with the glass up he turns with it)
-    w.travel(u, c.x, c.y, m > 0.2 ? (u.bow && u.bow < 5 ? (u.on ? (c.run ? r.run : r.walk) : r.walk * 0.2) : c.look ? r.walk * 0.6 : c.run ? r.run : r.walk) : 0)
+    let speed = route ? route.v : m <= 0.2 ? 0 : c.look ? r.walk * 0.6 : c.run ? r.run : r.walk
+    if (speed && !u.on && u.bow && u.bow < 5) speed = r.walk * 0.2
+    w.travel(u, x, y, speed)
     w.rescue(u)
     u.homeX = u.x; u.homeY = u.y
     if (!u.on && !u.fly) w.fleet.tryHero(u)

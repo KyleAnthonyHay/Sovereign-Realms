@@ -113,8 +113,12 @@ export class Orders {
       case 'hero': {
         const u = w.unit(m.id), by = u && this.hands.get(u.id)
         if (!u || u.team !== team || !playable(u) || u.praying || !num(m.x, m.y, m.a) || (by !== undefined && by !== player)) break
-        if (!u.ctrl) { if (!u.rider) w.stop([u]); this.hands.set(u.id, player); w.hands.take(u) }
         const l = hyp(m.x, m.y), k = l > 1 ? 1 / l : 1
+        if (!u.rider && (!u.ctrl || l > 0.2)) {
+          const walking = u.order.t === 'move' || u.order.t === 'amove' || w.command.chainOf(u) || w.command.patrolOf(u)
+          if (walking ? l > 0.2 : !u.ctrl) w.stop([u])
+        }
+        if (!u.ctrl) { this.hands.set(u.id, player); w.hands.take(u) }
         u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0, look: !!m.g, eyes: !!m.e, view: m.e && u.r.ranged && m.v && validView(m.v) ? [...m.v] : undefined, aim: Array.isArray(m.p) && m.p.length === 3 && num(...m.p) && hyp(m.p[0] - u.x, m.p[1] - u.y, m.p[2] - u.z) < 900 ? [m.p[0], m.p[1], m.p[2]] : null }; break
       }
       case 'jump': { const u = w.unit(m.id); if (u?.ctrl && this.hands.get(u.id) === player) w.hands.jump(u); break }
@@ -136,7 +140,7 @@ export class Orders {
       case 'mount': { const t = w.unit(m.id); if (t?.r.mount && us.length) w.mounts.order(us, t); break }
       case 'dismount': for (const u of us) if (u.on && (!u.ctrl || this.hands.get(u.id) === player)) w.mounts.down(u); break
       case 'ride': { const u = w.unit(m.id); if (u?.ctrl && u.team === team && this.hands.get(u.id) === player) w.mounts.interact(u, !!m.s); break }
-      case 'pray': { const u = w.unit(m.id); if (u && u.team === team && !u.rider && !u.praying && (!u.ctrl || this.hands.get(u.id) === player)) { const near = !!m.at && w.temples.byAltar(u); if (u.ctrl) { u.ctrl = null; this.hands.delete(u.id) } if (near) { w.stop([u]); w.mounts.begin(u) } else w.mounts.sendToPray(u) } break }
+      case 'pray': { const u = w.unit(m.id); if (u && u.team === team && !u.rider && !u.praying && (!u.ctrl || this.hands.get(u.id) === player)) { const near = !!m.at && w.temples.byAltar(u); if (u.ctrl) { w.hands.free(u); this.hands.delete(u.id) } if (near) { w.stop([u]); w.mounts.begin(u) } else w.mounts.sendToPray(u) } break }
       // (a room's host may turn the tools on and off while the battle runs)
       case 'dev':
         if (this.host >= 0 && player !== this.host) break
