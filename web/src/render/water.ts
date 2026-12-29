@@ -127,9 +127,17 @@ export function heightTexture(map: GameMap) {
   const d = new Uint16Array(map.n * map.n)
   for (let k = 0; k < d.length; k++) d[k] = THREE.DataUtils.toHalfFloat(map.h[k])
   const t = new THREE.DataTexture(d, map.n, map.n, THREE.RedFormat, THREE.HalfFloatType)
-  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true
+  // (the smaller pictures are made here: a machine that cannot draw into float pictures cannot make them of one either, and would read no heights at all)
+  const mips: { data: Uint16Array | null; width: number; height: number }[] = [{ data: d, width: map.n, height: map.n }], H = THREE.DataUtils.toHalfFloat
+  for (let src: Float32Array = map.h, n = map.n; n > 1;) {
+    const m = n >> 1, f = new Float32Array(m * m), o = new Uint16Array(m * m)
+    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const k = 2 * j * n + 2 * i, v = (src[k] + src[k + 1] + src[k + n] + src[k + n + 1]) / 4; f[j * m + i] = v; o[j * m + i] = H(v) }
+    mips.push({ data: o, width: m, height: m }); src = f; n = m
+  }
+  t.mipmaps = mips as unknown as THREE.DataTexture['mipmaps']
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = false; t.needsUpdate = true
   let freed = false
-  t.onUpdate = () => { if (freed) return; freed = true; (t.image as { data: Uint16Array | null }).data = null; t.onUpdate = null }
+  t.onUpdate = () => { if (freed) return; freed = true; (t.image as { data: Uint16Array | null }).data = null; for (const m of mips) m.data = null; t.onUpdate = null }
   return t
 }
 

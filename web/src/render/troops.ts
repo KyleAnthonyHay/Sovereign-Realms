@@ -413,7 +413,7 @@ export class Troops {
         const d = cp.distanceTo(sp.center)
         const lod = this.models.level(name, d / effDetail)
         const q = this.batch(this.view, name, lod, false); write(q); this.tris += q.geo.index!.count / 3
-        if (u.team === ME.team && !u.dead && u !== this.stand && !this.clear && d < GOLD_FAR) write(this.golden(name, d < 40 ? 2 : 3))
+        if (u.team === ME.team && !u.dead && u !== this.stand && !u.rider && !this.clear && d < GOLD_FAR) write(this.golden(name, d < 40 ? 2 : 3))
       }
       if (inShadow) { write(this.batch(this.cast, name, this.detail > 1 && cp.distanceTo(sp.center) < 45 ? 2 : 3, true)); this.hasCasters = true }
     }

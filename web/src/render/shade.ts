@@ -24,7 +24,7 @@ export const G = {
   // (fires and lamps: src/render/lamps.ts)
   uLamps: { value: null as THREE.Texture | null },
   uLampAt: { value: new THREE.Vector4(0, 0, 100, 0) },
-  uLampK: { value: 0 },
+  uLampK: { value: 0 }, uLampQ: { value: 0 },
   uExposure: { value: 0.92 },
   uBlocks: { value: null as THREE.Texture | null },
   uPlants: { value: null as THREE.Texture | null },
@@ -58,7 +58,7 @@ export const HEAD = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2DShadow;
 uniform float uTime, uHazeFar, uFar, uExposure, uHalf, uSightOn, uSoft, uHazeK, uCloudK, uFogTop;
 uniform vec3 uSun, uSunCol, uSky, uGround, uHaze, uSunAt, uZenith, uCloud, uVeil, uRimA, uRimB;
-uniform float uDark, uLampK; uniform vec4 uLampAt;
+uniform float uDark, uLampK, uLampQ; uniform vec4 uLampAt;
 uniform vec4 uFocus, uCut;
 `
 export const LIGHT = /* glsl */ `
@@ -102,6 +102,8 @@ vec3 lamps(vec3 n, vec3 p){
   if (max(abs(q.x), abs(q.y)) > .99) return vec3(0.);
   vec4 t = texture2D(uLamps, q * .5 + .5);
   if (t.r < .002) return vec3(0.);
+  // (packed into bytes where no float picture can be drawn: see lamps.ts)
+  if (uLampQ > .5) t = vec4(t.r * 4., (t.g * 2. - t.r) * 64., (t.b * 2. - t.r) * 64., (t.a * 2. - t.r) * 64.);
   vec3 to = vec3(t.g / t.r, t.a / t.r + uLampAt.w - p.y, t.b / t.r); float d2 = dot(to, to);
   float face = .34 + .66 * max(0., dot(n, to) / sqrt(d2 + .02));
   float k = t.r * face / (1. + to.y * to.y * .09);
