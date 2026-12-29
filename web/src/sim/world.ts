@@ -65,8 +65,8 @@ export interface Unit {
   bow: number; was: number; perch: number
   /** off a brink, falling: how he goes, m/s */
   over?: [number, number]
-  /** who struck him last; how far a driven catapult throws; turned back from the Holy of Holies */
-  hurtBy: number; aimFar: number; barred: boolean
+  /** who struck him last; turned back from the Holy of Holies */
+  hurtBy: number; barred: boolean
   /** what a player's hand has him at (src/sim/hands.ts) */
   hand?: Hand
   /** whose way it is just now (0: nobody's to clear; 1 a Builder at a job, 2 a hero, 3 one in a player's hand); one who stepped out of it: his spot, how he faced, how long ago, for whom */
@@ -922,7 +922,7 @@ export class World {
     const r = TROOPS[kind], z = this.floor(x, y)
     const u: Unit = {
       id: this.uid++, team, kind, r, x, y, z, px: x, py: y, pz: z, pj: 0, roof: 0, yaw: 0, pyaw: 0, vx: 0, vy: 0, hp: r.hp, dead: 0, order: { t: 'idle' }, queue: [], stance: kind === 'builder' || kind === 'spy' ? 'hold' : 'aggressive', target: 0,
-      homeX: x, homeY: y, cool: 0, swing: -1, struck: false, aimYaw: 0, look: Math.floor(this.rnd() * 8), stuck: 0, hurtAt: -99, seenAt: -99, working: false, running: false, wx: x, wy: y, wayAt: -99, platoon: 0, ctrl: null, jump: 0, vz: 0, attackers: 0, rider: null, pushed: 0, on: 0, under: 0, fly: null, praying: false, pace: 0, aimAt: null, letGo: -99, bow: 0, was: 0, perch: 0, way: 0, aside: null, face: null, hurtBy: 0, aimFar: 0, barred: false,
+      homeX: x, homeY: y, cool: 0, swing: -1, struck: false, aimYaw: 0, look: Math.floor(this.rnd() * 8), stuck: 0, hurtAt: -99, seenAt: -99, working: false, running: false, wx: x, wy: y, wayAt: -99, platoon: 0, ctrl: null, jump: 0, vz: 0, attackers: 0, rider: null, pushed: 0, on: 0, under: 0, fly: null, praying: false, pace: 0, aimAt: null, letGo: -99, bow: 0, was: 0, perch: 0, way: 0, aside: null, face: null, hurtBy: 0, barred: false,
       struckBy: 0, struckAt: -99, shotBy: 0, shotAt: -99, turnX: x, turnY: y, self: false, helping: false, back: false, foughtAt: -99, homeAt: -99, nearest: 0, skip: 0, skipAt: -99, moveTarget: 0, closing: false,
       place: -1, placeOf: 0, placeAt: -99, tries: 0, tryAt: -99, tryX: x, tryY: y, blind: [], walks: 0, lookAt: -99, spot: null, ride: null, mob: false, jabAt: -99, trail: [], heldX: x, heldY: y, heldAt: this.time, held: 0, sets: 0, setX: x, setY: y, setAt: -99, safeX: x, safeY: y, safeAt: this.time,
     }

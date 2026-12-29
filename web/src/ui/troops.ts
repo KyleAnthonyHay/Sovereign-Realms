@@ -4,6 +4,7 @@
 import { GROUPS, type Game } from '../game.ts'
 import { TROOPS, type Stance, type UnitKind } from '../core/rules.ts'
 import { SHAPES, type Shape } from '../sim/command.ts'
+import { playable } from '../sim/hands.ts'
 import type { Unit } from '../sim/world.ts'
 import { I, clock, h, icon, portrait, set } from './dom.ts'
 
@@ -152,7 +153,7 @@ export class TroopPanels {
     if (one && one.platoon && !g.world.platoons.leads(one) && fight) A('Lead', I.crown, '', `Lead platoon ${one.platoon}\nThis one leads it from now on: the formation forms up on it.`, () => g.makeLeader(one))
     if (p) A('Disband', I.disband, 'Del', 'Disband platoon   [Delete]\nBreak up the platoon. The troops stay selected.', () => g.disband(p))
     if (us.some((u) => u.kind !== 'king')) { const sure = g.sure > performance.now(); A(sure ? 'Sure?' : 'Dismiss', I.cancel, 'K', 'Dismiss   [K]\n' + (sure ? 'Click (or K) again to dismiss the selected troops. They are gone for good: no refund.' : 'Send the selected troops away (one that is stuck, say). Asks first. No refund (Jonathan too: buy him again). King David stays.'), () => g.dismiss(), sure, {}, '.danger') }
-    if (one && !one.r.siege && (!one.r.mount || one.kind === 'lion')) A('Control', I.crown, 'Enter', 'Take control   [Enter]\n' + (one.kind === 'lion' ? 'V for first person. Space to fly, Shift to dive, left click to pounce. Tab returns to the overview.' : 'Play this one yourself (or double-click it). Tab: the overview again.'), () => g.play(one))
+    if (one && playable(one)) A('Control', I.crown, 'Enter', 'Take control   [Enter]\n' + (one.kind === 'lion' ? 'V for first person. Space to fly, Shift to dive, left click to pounce. Tab returns to the overview.' : 'Play this one yourself (or double-click it). Tab: the overview again.'), () => g.play(one))
     if (!foot.length) A('Stop', I.stop, 'S', 'Stop   [S]\nStand still.', () => g.stop())
     return acts
   }

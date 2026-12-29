@@ -56,7 +56,7 @@ F1 lists all keys. The ones worth knowing:
   X stops (Builders: repair); Ctrl or Shift+1-6 makes a platoon; H opens the big map, `.` the next free Builder, `,` the
   last alert; N the postcard; holding Alt shows a button's card at once.
 - **Hero**: a battle opens behind King David. V first person, Tab between hero and overview, F draws the sword, R commands, Shift mounts, a right click works
-  the Temple's doors; decks and gangplanks are walked with the keys; the Lion of Judah comes after a prayer at the altar. A catapult can be driven by hand too.
+  the Temple's doors; decks and gangplanks are walked with the keys; the Lion of Judah comes after a prayer at the altar.
 - **Building**: free plans, T turns, Shift lays several, Builders clear trees and boulders, yards train by themselves with Auto.
 - **Ships**: buy at the dock, right click boards, L unloads, archers shoot from the decks, an enemy's landed ship is stormed.
 - **Gamepad**: left stick walks or pans, right turns and zooms, Y hero or overview, A jump, X sword, RB strike, RT bow, LB lock.

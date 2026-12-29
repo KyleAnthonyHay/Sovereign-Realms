@@ -1,5 +1,6 @@
 // Everything a player can do to a battle, as plain messages. Every browser of a battle applies the same messages in the
 // same step, so this and the simulation are all that must agree; nothing else may touch the world.
+import { playable } from '../sim/hands.ts'
 import { validView, type BowView } from '../sim/arrow.ts'
 import { hyp } from '../core/det.ts'
 import { BUILDINGS, TROOPS, type BuildingKind, type Stance, type UnitKind } from '../core/rules.ts'
@@ -111,7 +112,7 @@ export class Orders {
       case 'rally': { const b = this.site(team, m.b); if (b && num(m.x, m.y)) b.rally = { x: m.x, y: m.y }; break }
       case 'hero': {
         const u = w.unit(m.id), by = u && this.hands.get(u.id)
-        if (!u || u.team !== team || (u.r.mount && !(u.fly && !u.under)) || u.praying || !num(m.x, m.y, m.a) || (by !== undefined && by !== player)) break
+        if (!u || u.team !== team || !playable(u) || u.praying || !num(m.x, m.y, m.a) || (by !== undefined && by !== player)) break
         if (!u.ctrl) { if (!u.rider) w.stop([u]); this.hands.set(u.id, player); w.hands.take(u) }
         const l = hyp(m.x, m.y), k = l > 1 ? 1 / l : 1
         u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0, look: !!m.g, eyes: !!m.e, view: m.e && u.r.ranged && m.v && validView(m.v) ? [...m.v] : undefined, aim: Array.isArray(m.p) && m.p.length === 3 && num(...m.p) && hyp(m.p[0] - u.x, m.p[1] - u.y, m.p[2] - u.z) < 900 ? [m.p[0], m.p[1], m.p[2]] : null }; break

@@ -96,13 +96,11 @@ test('trees by their kind and size, rocks in ten seconds; more hands are quicker
   const s0 = g.w.nav.solid[k]; const t = time(-1 - r, 5); assert.ok(t > 2 && t < 4.5, `four of five at a rock: ${t}`); assert.equal(g.w.nav.solid[k], s0 - 1); assert.deepEqual(g.w.works.gone, [R[r].prop])
 })
 
-test('a catapult holds its place, faces its mark first, takes the walls before men; driven by hand it throws where he looks', () => {
+test('a catapult holds its place, faces its mark first, takes the walls before men', () => {
   const g = start(), f = g.w.buildings.find((q) => q.team === 1 && q.kind === 'farm')!, u = g.w.spawn('catapult', 0, f.hx, f.hy), s = g.w.spawn('swordsman', 1, f.hx + 10, f.hy)
   const at = g.w.nav.near(f.hx + 24, f.hy, g.w.region); u.x = g.w.nav.cx(at); u.y = g.w.nav.cy(at); u.hp = 1e6; s.stance = 'hold'; for (const e of [...g.w.units]) if (e.team === 1 && e !== s) e.dead = 1
   g.run(1); assert.equal(g.w.mark(u.target)?.team, 1); assert.ok('level' in g.w.mark(u.target)!)
   const x = u.x, y = u.y; g.run(14); assert.ok(Math.hypot(u.x - x, u.y - y) < 0.6); assert.ok(f.hp < g.w.maxHp(f) || g.w.shots.length)
-  g.o.apply(0, 0, { c: 'hero', id: u.id, x: 0, y: 0, r: 0, h: 1, a: u.yaw, d: 5 }); assert.ok(u.ctrl); u.cool = 0; u.swing = -1; g.w.shots.length = 0
-  assert.ok(g.run(3, () => g.w.shots.some((q) => q.kind === 'stone' && q.from === u.id))); const q = g.w.shots.find((q) => q.from === u.id)!; assert.ok(Math.abs(Math.hypot(q.x1 - u.x, q.y1 - u.y) - 12) < 2.5)
 })
 
 test('the Temple: in by the gate, the door opened by a hand and shut again, the altar inside, and nobody behind the veil', () => {

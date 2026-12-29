@@ -5,6 +5,7 @@
 import { BUILDINGS, RULES, TROOPS } from '../core/rules.ts'
 import { SHIPS } from '../core/ships.ts'
 import type { Commander } from '../sim/ai.ts'
+import { playable } from '../sim/hands.ts'
 import type { World } from '../sim/world.ts'
 import type { Orders } from './orders.ts'
 
@@ -138,6 +139,10 @@ export function put(snap: Snap, r: Roots, older = false) {
     else if (kind === 2) { const m = o as Map<unknown, unknown>; m.clear(); for (let k = 1; k < n.length; k += 2) m.set(get(n[k]), get(n[k + 1])) }
     else if (kind === 3) { const m = o as Set<unknown>; m.clear(); for (let k = 1; k < n.length; k++) m.add(get(n[k])) }
     else { const keys = shapes[n[1] as number]; for (let k = 0; k < keys.length; k++) (o as Any)[keys[k]] = get(n[k + 2]) }
+  }
+  // Older battles could put a siege engine in hand. Let it stand where it was.
+  for (const u of r.w.units) if (u.ctrl && !playable(u)) {
+    u.ctrl = null; u.hand = undefined; u.swing = -1; u.vx = u.vy = u.vz = u.jump = 0; r.o.hands.delete(u.id)
   }
   for (const rock of r.w.works.rocks) if (!rock.up) r.w.solids.remove(rock.cells)
   for (const [i, k, v] of lacks) (made[i] as Any)[k] = v

@@ -9,7 +9,8 @@ import { BUILDINGS, GUARD, RULES, TROOPS, type BuildingKind, type Stance, type U
 import type { ShipKind } from './core/ships.ts'
 import { Eye, type Angle, type Who } from './input/camera.ts'
 import { HallCam } from './input/hallcam.ts'
-import { Lead, playable } from './input/lead.ts'
+import { Lead } from './input/lead.ts'
+import { playable } from './sim/hands.ts'
 import { Pad, playPad } from './input/pad.ts'
 import { POSTCARD } from './input/postcard.ts'
 import { HIP } from './render/troops.ts'
@@ -678,7 +679,7 @@ export class Game {
       case 'KeyM': if (this.sel.length) this.pace(); break
       case 'KeyO': this.roam(); break
       case 'KeyP': this.patrolMode(); break
-      case 'KeyV': if (this.sel.some((u) => u.kind !== 'builder' && (!playable(u) || u.r.siege))) this.guardMode(); else this.led.eyes(true); break
+      case 'KeyV': if (this.sel.some((u) => u.kind !== 'builder' && !playable(u))) this.guardMode(); else this.led.eyes(true); break
       case 'KeyL': if (this.ships[0]?.team === this.team) this.unload(this.ships[0]); break
       case 'KeyX': this.mendOr(); break
       case 'KeyG': this.stance(); break
@@ -836,7 +837,6 @@ export class Game {
   private whose(u: Unit, k: number): Who {
     const w = this.world, B = this.view.beasts, at = { x: u.px + (u.x - u.px) * k, y: u.py + (u.y - u.py) * k, z: u.pz + (u.z - u.pz) * k }
     if (u.fly) return { ...at, arm: 8.5 + 4 * B.spread(u.id), free: true, eyes: 1.69, ahead: this.first ? 0.54 : 0, nod: this.first ? 0 : NOD * B.pressed(u.id) }
-    if (u.r.siege) return { ...at, arm: 9.5, up: 1.2 }
     // (in the Temple the camera keeps close to him, and stops at the masonry)
     if (!u.on && !u.rider && !u.roof) { const t = w.temples.at(u.x, u.y); if (t && Math.abs(t.x) < 10.8 && t.z > -13.5 && t.z < 10.9 && at.z - t.b.z < 11.2) { this.hallcam.b = t.b; this.hallcam.shut = w.temples.shut(t.b); return { ...at, jump: hopOf(u, k), most: 2.7, hold: this.hallcam.keep } } }
     if (!u.on) return { ...at, jump: hopOf(u, k) + (u.rider ? this.view.ships.lift(w, u) : 0) }

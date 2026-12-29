@@ -10,6 +10,17 @@ import { loadMap } from './load.ts'
 
 const map = loadMap(), trees = new Float32Array(Array.from({ length: 12 }, (_, i) => [map.meta.teams[0].start[0] + 6 + (i % 4) * 2, map.meta.teams[0].start[1] + 6 + (i >> 2) * 2, 0.6]).flat())
 const seat = () => { const w = new World(map, { difficulty: 2, seed: 77, trees, fells: new Float32Array(trees.length / 3).fill(5), heroes: [true, false] }), o = new Orders(w); o.dev = true; return { w, o, ais: [new Commander(w, 1)] } }
+test('an engine kept in hand is released, and new control orders cannot take it', () => {
+  const a = seat(), c = a.w.realms[0].castle!, u = a.w.spawn('catapult', 0, c.hx, c.hy)
+  const cmd = { c: 'hero', id: u.id, x: 1, y: 0, r: 0, h: 1, a: 0 } as const
+  u.ctrl = { x: 1, y: 0, run: false, hit: true, alt: false, yaw: 0, far: 30, k: 0, look: false, eyes: false, aim: null }
+  u.swing = 0.2; a.o.hands.set(u.id, 0)
+  const b = seat(); put(take(a), b)
+  const kept = b.w.unit(u.id)!
+  assert.equal(kept.ctrl, null); assert.equal(kept.swing, -1); assert.equal(b.o.hands.has(u.id), false)
+  b.o.apply(0, 0, cmd); b.w.hands.jump(kept)
+  assert.equal(kept.ctrl, null); assert.equal(kept.vz, 0)
+})
 type Seat = ReturnType<typeof seat>
 const step = (s: Seat, cmds: Cmd[]) => { for (const c of cmds) s.o.apply(0, 0, JSON.parse(JSON.stringify(c)) as Cmd); s.o.step(); s.w.step(); for (const a of s.ais) a.step(0.05); s.w.events.length = 0 }
 /** a player who does a little of everything: works, recruits, ships, a guard, a patrol, a hero in hand, a horse */

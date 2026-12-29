@@ -7,10 +7,9 @@ import type { Cmd } from '../net/orders.ts'
 import type { Ship } from '../sim/fleet.ts'
 import type { Building, Unit } from '../sim/world.ts'
 import { PAD } from './pad.ts'
+import { playable } from '../sim/hands.ts'
 
-/** those a player may take in hand */
-export const playable = (u: Unit) => !!u.r.hero || u.kind === 'spy' || !!u.r.siege || (u.kind === 'lion' && !u.under)
-const ONLY = 'Choose David, Jonathan, a Spy, a catapult or an unridden Lion of Judah', HEROES = 'Only King David and Jonathan command troops'
+const ONLY = 'Choose David, Jonathan, a Spy or an unridden Lion of Judah', HEROES = 'Only King David and Jonathan command troops'
 const WAYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], PAIR = 350, TURN = 0.7, RUN = 300
 const r2 = (x: number) => Math.round(x * 100) / 100, r1 = (x: number) => Math.round(x * 10) / 10, r20 = (x: number) => Math.round(x * 20) / 20
 const ids = (us: { id: number }[]) => us.map((u) => u.id)
@@ -48,7 +47,7 @@ export class Lead {
   /** whom V and Tab take: the one chosen, the one played last, King David, Jonathan */
   choice(): Unit | null {
     const g = this.g, ok = (u: Unit | null | undefined) => (this.free(u) ? u! : null)
-    return ok(g.sel.length === 1 ? g.sel[0] : g.sel.find((u) => playable(u) && !u.r.siege)) ?? ok(g.world.unit(this.last)) ?? ok(g.king) ?? ok(this.jonathan)
+    return ok(g.sel.length === 1 ? g.sel[0] : g.sel.find(playable)) ?? ok(g.world.unit(this.last)) ?? ok(g.king) ?? ok(this.jonathan)
   }
 
   // ---------------------------------------------------------------- in and out
@@ -78,6 +77,7 @@ export class Lead {
   again(k: { led: number; last?: number; backPose?: number[]; look: number[]; first: boolean; from: Lead['from'] }) {
     const g = this.g, u = k.led ? g.world.unit(k.led) : null
     this.last = k.led || k.last || 0
+    if (u && !playable(u)) { this.last = 0; return }
     if (!u || !this.take(u)) return
     this.backPose = k.backPose
     if (k.first) g.eye.through(true)
@@ -97,7 +97,7 @@ export class Lead {
   /** V: through his eyes, and back to where one looked from; `stay`: behind him, whatever was before */
   eyes(on: boolean, stay = false) {
     const g = this.g, e = g.eye
-    if (on === e.first || on && (g.hero ? this.unit : this.choice())?.r.siege) return
+    if (on === e.first) return
     if (on) {
       const back = g.hero ? null : { ...e.target, yaw: e.yaw }
       if (!g.hero) { if (!this.choice()) { g.note('First person: no hero is standing', 30, true); return } if (!this.take()) return; e.hyaw = back!.yaw + Math.PI / 2 }
@@ -234,9 +234,6 @@ export class Lead {
     return [r1(x), r1(y), r1(z)]
   }
 
-  /** metres to where a stone is to fall */
-  private off(k: Unit) { const p = this.g.eye.pick(0, 1 - 2 * this.g.eye.cross, this.level(k)); return p ? Math.round(Math.min(99, Math.hypot(p.x - k.x, p.y - k.y))) : 99 }
-
   // ---------------------------------------------------------------- the mouse
   press(e: PointerEvent) {
     const g = this.g, k = this.unit, w = g.world
@@ -255,7 +252,7 @@ export class Lead {
     if (e.button !== 2) return
     if (this.cmd) { if (g.mode === 'patrol') this.undraft(); else this.order(k, add, e.ctrlKey, e.altKey); return }
     // the Temple's door and its altar, or a mount beside him
-    if (g.temple.hand(k) || k.r.siege) return
+    if (g.temple.hand(k)) return
     const lion = !!(k.fly ?? (k.on ? w.unit(k.on)?.fly : null))
     if (!k.on && !k.fly) {
       const m = w.mounts.near(k, false)
@@ -270,7 +267,7 @@ export class Lead {
   private select(k: Unit, add: boolean): boolean {
     const g = this.g, { hit } = this.crossed(k), now = performance.now()
     if (hit && 'r' in hit && hit.team === g.team) {
-      if (!add && this.click.id === hit.id && now - this.click.t < 400) { this.click.id = 0; const id = this.id; this.take(hit); return this.id !== id }
+      if (!add && playable(hit) && this.click.id === hit.id && now - this.click.t < 400) { this.click.id = 0; const id = this.id; this.take(hit); return this.id !== id }
       this.click = { id: hit.id, t: now }
       if (add && g.sel.includes(hit)) g.sel = g.sel.filter((u) => u !== hit); else { g.ships = []; g.choose([hit], add) }
       g.sound.play('click', 0.35); return false
@@ -326,8 +323,8 @@ export class Lead {
     const hit = this.hit.tell(q.has('hit') || this.pad.hit), alt = this.alt.tell((q.has('alt') || this.pad.alt) && !this.cmd)
     if (this.quiet) { if (k.praying || now > this.quiet || f || r) this.quiet = 0; else return }
     if (k.praying) return
-    const spy = k.kind === 'spy', aims = k.r.ranged && !k.r.siege && (alt || k.bow > 0 && k.bow < 4)
-    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: shift || this.latch || pad.rt ? 1 : 0, h: hit && !spy ? 1 : 0, a, ...(g.eye.first ? { e: 1 as const } : {}), ...(spy && hit ? { g: 1 as const } : {}), ...(alt ? { b: 1 as const } : {}), ...(aims ? { p: this.aim(k), v: this.bowView(k) } : {}), ...(k.r.siege && hit ? { d: this.off(k) } : {}), ...(k.on || k.fly ? { k: +(q.has('Space') || pad.is(PAD.A)) + 2 * +(shift || pad.is(PAD.B)) } : {}) }, t = JSON.stringify(m)
+    const spy = k.kind === 'spy', aims = k.r.ranged && (alt || k.bow > 0 && k.bow < 4)
+    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: shift || this.latch || pad.rt ? 1 : 0, h: hit && !spy ? 1 : 0, a, ...(g.eye.first ? { e: 1 as const } : {}), ...(spy && hit ? { g: 1 as const } : {}), ...(alt ? { b: 1 as const } : {}), ...(aims ? { p: this.aim(k), v: this.bowView(k) } : {}), ...(k.on || k.fly ? { k: +(q.has('Space') || pad.is(PAD.A)) + 2 * +(shift || pad.is(PAD.B)) } : {}) }, t = JSON.stringify(m)
     if (t !== this.sent) { this.sent = t; g.do(m) }
   }
   /** before the steps of this frame */
@@ -375,7 +372,7 @@ export class Lead {
     else if (hit.team !== g.team && !('r' in hit && hit.r.mount && !hit.under && hit.kind === 'horse')) {
       if (ship) say(ship.kind === 'galleon' ? `Right click: the ${ship.plan.name} fires on the ${name}` : `The ${ship.plan.name} has no guns  ·  Right click: sail there`, ship.kind === 'galleon')
       else { const by = n ? '' : ` (${who[0].toLowerCase() + who.slice(1)}: ${G.men.length})`; say(!n && !G.men.length ? 'No guard: select troops' : shift ? `Shift + right click: then attack ${name}${by}` : `Right click: attack ${name}${by}  ·  Shift: queue it`, true) }
-    } else if ('r' in hit && hit.team === g.team) { const on = us.includes(hit); say(shift ? (on ? `Shift + click: take ${name} out` : `Shift + click: add ${name}`) : on ? `${name} (selected)  ·  click twice: play it` : `Click: select ${name}`) }
+    } else if ('r' in hit && hit.team === g.team) { const on = us.includes(hit); say(shift ? (on ? `Shift + click: take ${name} out` : `Shift + click: add ${name}`) : on ? `${name} (selected)${playable(hit) ? '  ·  click twice: play it' : ''}` : `Click: select ${name}`) }
   }
 }
 const NOBODY = (k: Unit) => (k.kind === 'jonathan' ? 'No troops to command: select troops (left click), or form a platoon with you in it (Ctrl + 1-6)' : 'No guard: King David\'s platoon has no troops. Select troops (left click) to command them')

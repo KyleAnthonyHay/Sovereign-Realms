@@ -5,7 +5,7 @@ import { DIFFICULTY, RULES, TROOPS, type UnitKind } from '../core/rules.ts'
 import type { Unit } from '../sim/world.ts'
 import { CYCLE, DAY } from '../render/day.ts'
 import { MOUNT } from '../sim/mounts.ts'
-import { playable } from '../input/lead.ts'
+import { playable } from '../sim/hands.ts'
 import { I, clock, h, icon, portrait, set } from './dom.ts'
 
 export const num = (n: number) => Math.floor(n).toLocaleString('en-US')
@@ -174,7 +174,7 @@ export class TopBar {
         lock ? null : h('button.buy' + (R.gold < J.gold || R.food < J.food ? '.no' : ''), { title: what, onclick: () => { const b = R.castle; if (b) g.train(b, 'jonathan') } }, h('b', null, 'Buy'), h('span.cost' + (R.gold < J.gold ? '.no' : ''), null, icon(I.coin, 14), num(J.gold)), h('span.cost' + (R.food < J.food ? '.no' : ''), null, icon(I.food, 14), num(J.food)))))
     }
     const l = g.lion
-    if (l) { const s = (e: HTMLElement) => { set(e, l.under ? 'Mounted' : 'V for first person  /  Shift nearby to ride') }; out.push(this.line(l, 40, s)) } else if (A.wait > 0 || A.deaths || R.castleLevel >= 3) {
+    if (l) { const s = (e: HTMLElement) => { set(e, !playable(l) ? 'Mounted' : 'V for first person  /  Shift nearby to ride') }; out.push(this.line(l, 40, s)) } else if (A.wait > 0 || A.deaths || R.castleLevel >= 3) {
       const s = h('small'), c = M.offering(g.team)
       this.live.push(() => { set(s, A.wait > 0 ? `Prayer completes in ${clock(Math.ceil(A.wait))}` : `${A.deaths ? 'Pray again' : 'Pray'} at the Temple for ${num(c.gold)} gold and ${num(c.food)} wheat`); s.style.color = A.wait > 0 ? 'var(--gold)' : '' })
       out.push(h('button.tr.offer', { title: `Lion of Judah\nA hero prays ${MOUNT.prayer / 60} minutes at the Temple's altar of incense: the Lion joins your heroes.\nThe hero must stay at the altar until the prayer ends.`, onclick: () => { if (A.wait <= 0) g.pray() } }, portrait(TROOPS.lion.portrait, 40), h('div.tx', null, h('b', null, TROOPS.lion.name), s)))

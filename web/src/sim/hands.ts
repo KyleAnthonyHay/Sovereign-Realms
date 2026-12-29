@@ -6,6 +6,9 @@ import { DT, drawOf, turn, type Building, type Unit, type World } from './world.
 import { flightOf, launchPoint } from './arrow.ts'
 import { launch } from './motion.ts'
 
+/** The same choices for the cards, the mouse and commands from another player. */
+export const playable = (u: Unit) => !!u.r.hero || u.kind === 'spy' || (u.kind === 'lion' && !u.under)
+
 /** the three cuts, one after the other: how long, when the blow lands, from when the next may follow on (shares of it) */
 export const CUTS = [{ T: 0.46, hit: 0.445, chain: 0.8 }, { T: 0.46, hit: 0.445, chain: 0.8 }, { T: 0.72, hit: 0.42, chain: 0.62 }] as const
 /** seconds the battle stance is held after a cut; from the scabbard into the hand; at rest until it goes back */
@@ -67,7 +70,6 @@ export class Hands {
   played(u: Unit) {
     const w = this.w, c = u.ctrl!, r = u.r, m = hyp(c.x, c.y)
     if (w.temples.guard(u)) return
-    if (r.siege) { w.stones.drive(u); return }
     this.blow(u)
     const aim = u.on && u.r.ranged && !this.turnsHorse(u) ? null : this.facing(u)
     if (aim !== null) u.yaw = turn(u.yaw, aim, (u.bow && u.bow < 5 ? BOW_TURN : TURN) * DT)

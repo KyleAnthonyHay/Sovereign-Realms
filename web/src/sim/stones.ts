@@ -101,23 +101,6 @@ export class Stones {
     w.emit({ e: 'catapult', x: u.x, y: u.y, z: u.z + 2 })
   }
 
-  /** in a player's hands: it turns toward where he drives it, and a click throws one stone where he looks */
-  drive(u: Unit) {
-    const w = this.w, c = u.ctrl!, r = u.r, m = hyp(c.x, c.y)
-    if (c.hit && u.swing < 0 && u.cool <= 0) { u.swing = 0; u.struck = false; u.aimYaw = c.yaw; const z = c.aim?.[2] ?? w.map.stand(u.x + cos(c.yaw) * c.far, u.y + sin(c.yaw) * c.far); u.aimFar = Math.min(w.reach(r.reach, u.z, z), Math.max(r.min, c.far)) }
-    if (u.swing >= 0) {
-      u.yaw = turn(u.yaw, u.aimYaw, STONE.turn * DT)
-      const faces = Math.abs(wrap(u.yaw - u.aimYaw)) < STONE.facing
-      if (u.struck || u.swing + DT < r.hitAt || faces) u.swing += DT
-      if (!u.struck && u.swing >= r.hitAt) { u.struck = true; this.throwAt(u, u.x + cos(u.aimYaw) * u.aimFar, u.y + sin(u.aimYaw) * u.aimFar, u.aimFar) }
-      if (u.swing > r.hitAt + 0.4) { u.swing = -1; u.cool = r.every - r.hitAt - 0.4 }
-    } else if (m > 0.1) u.yaw = turn(u.yaw, atan2(c.y, c.x), STONE.turn * DT)
-    // (it rolls the way it faces; until it has come round it only turns)
-    const k = m > 0.1 && u.swing < 0 ? Math.max(0, cos(wrap(atan2(c.y, c.x) - u.yaw))) : 0
-    w.travel(u, cos(u.yaw), sin(u.yaw), k > 0.2 ? (c.run ? r.run : r.walk) * k : 0)
-    u.homeX = u.x; u.homeY = u.y
-  }
-
   // ---------------------------------------------------------------- the Catapult Tower
   /** worth the most: a crowd (three men together outweigh a building), a ship, a building or a site */
   private towerMark(b: Building, L: Level): number {

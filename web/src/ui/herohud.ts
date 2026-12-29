@@ -55,7 +55,7 @@ export class HeroHud {
     const says = `${on ? 'Following you  ·  click or C: they stop and stand' : `Follow me  ·  ${would} would fall in behind you`}\nOn / off. The selection falls in behind you; nobody selected: the platoon you lead.\nAgain: they stop following and stand where they are. Any other order to them ends it too.\nKing David\'s guard is his; Jonathan calls it only once the King has fallen.\nClick (hold Alt for the pointer in the mouse-look view), or press C.`; if (this.call.title !== says && this.call.dataset.tip !== says) this.call.title = says
     // ---- the keys that matter now
     const by = !m && !u.fly ? g.mountNear(u) : null, wheel: Key[] = g.cmd ? [] : drawing || first && u.kind === 'spy' ? [['Wheel', 'Zoom']] : first && u.kind !== 'jonathan' ? [['Hold MMB', 'Zoom']] : []
-    const list: Key[] = u.praying ? [] : u.r.siege && !g.cmd ? [['WASD', 'Drive'], ['Shift', 'Faster'], ['LMB', 'Throw a stone']] : g.cmd ? (g.mode === 'patrol' ? [['LMB', 'Drop point'], ['Enter', 'Start'], ['Esc', 'Cancel']] : [['LMB', 'Select'], ['RMB', 'Attack / move'], ['P', 'Patrol'], ['R', 'Done']])
+    const list: Key[] = u.praying ? [] : g.cmd ? (g.mode === 'patrol' ? [['LMB', 'Drop point'], ['Enter', 'Start'], ['Esc', 'Cancel']] : [['LMB', 'Select'], ['RMB', 'Attack / move'], ['P', 'Patrol'], ['R', 'Done']])
       : u.fly ? [['LMB', 'Pounce'], ['Space', `Fly ${u.fly.flaps}/${MOUNT.flaps}`], ['Shift', 'Dive']]
       : lion ? [['LMB', 'Pounce'], u.r.ranged ? [drawing ? 'Release RMB' : 'Hold RMB', drawing ? 'Shoot' : 'Draw bow'] : ['RMB', 'Attack'], ['R', 'Command']]
       : drawing && u.kind !== 'spy' ? (u.bow === 3 ? [['RMB', 'Shoot'], ['LMB', 'Let down']] : [['Release RMB', 'Shoot'], ['LMB', 'Lock draw']])
@@ -65,7 +65,7 @@ export class HeroHud {
     if (by) list.push(['Shift', by.kind === 'lion' ? 'Ride the Lion' : 'Ride']); else if (m && !M.flying(u)) list.push(['Shift', 'Dismount'])
     const all = [...list, ...wheel], altar = u.praying ? M.altar[g.team].wait : 0
     this.put(this.hints, 'hints', all.join('|') + (u.praying ? `pray${Math.ceil(altar)}` : ''), () => (u.praying ? [h('span', null, altar > 0 ? 'He stays until the prayer ends' : 'On his way to the altar')] : keys(all)))
-    this.put(this.sys, 'sys', `${first}${u.r.siege}`, () => keys([...(u.r.siege ? [] : first ? [['V', 'Third person'] as const] : [['V', 'First person'] as const]), ['Tab', 'Overview'], ['Esc', 'Menu']])); this.sys.classList.toggle('low', first)
+    this.put(this.sys, 'sys', `${first}`, () => keys([...(first ? [['V', 'Third person'] as const] : [['V', 'First person'] as const]), ['Tab', 'Overview'], ['Esc', 'Menu']])); this.sys.classList.toggle('low', first)
     // ---- whom he commands
     this.put(this.chip, 'chip', `${u.r.name}${this.open}`, () => [h('b.gold', null, 'HERO'), h('span.soft', null, '·'), h('b', null, u.r.name), h('i.chev' + (this.open ? '.up' : ''))])
     const lines: [string, string][] = []
