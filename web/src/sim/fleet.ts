@@ -148,6 +148,7 @@ export class Fleet {
     if (pick) { const l = S.berth(pick, p.stemX, p.hb); return { x: l.x, y: l.y, yaw: atan2(-pick.oy, -pick.ox), slip: pick.id } }
     // else alongside a shore or a quay
     const from = S.openNear(s.x, s.y, 8), fx = from < 0 ? s.x : S.px(from), fy = from < 0 ? s.y : S.py(from)          // (no docking move crosses a headland)
+    // (a little further is better than a long wade from a bar off the beach)
     const list: { x: number; y: number; yaw: number; nx: number; ny: number; sc: number }[] = [], R = Math.ceil(radius / 2.5), c0 = S.cell(s.x, s.y), i0 = c0 % S.n, j0 = (c0 / S.n) | 0, own = S.sea[Math.max(0, from)]
     for (let j = Math.max(0, j0 - R); j <= Math.min(S.n - 1, j0 + R); j++) for (let i = Math.max(0, i0 - R); i <= Math.min(S.n - 1, i0 + R); i++) {
       const k = j * S.n + i
@@ -159,7 +160,7 @@ export class Fleet {
       const to = atan2(l.y - y, l.x - x)
       for (const side of [1, -1]) for (const sw of [0, 15 * D, -15 * D]) {
         const yaw = wrap(to + side * Math.PI / 2 + sw)
-        list.push({ x, y, yaw, nx: cos(to), ny: sin(to), sc: hyp(l.x - px, l.y - py) + 0.5 * l.d + (2 * Math.abs(wrap(yaw - s.yaw))) / D / 100 + (sw ? 0.6 : 0) })
+        list.push({ x, y, yaw, nx: cos(to), ny: sin(to), sc: hyp(l.x - px, l.y - py) + 0.5 * l.d + 12 * Math.max(0, -0.3 - l.z) + (2 * Math.abs(wrap(yaw - s.yaw))) / D / 100 + (sw ? 0.6 : 0) })
       }
     }
     list.sort((a, b) => a.sc - b.sc)
