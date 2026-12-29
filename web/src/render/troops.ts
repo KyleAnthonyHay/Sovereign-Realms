@@ -235,6 +235,9 @@ export class Troops {
     if (u.aimAt) return this.raised(u.x, u.y, z0, u.aimAt.x, u.aimAt.y, Math.max(0, w.map.stand(u.aimAt.x, u.aimAt.y)), v)
     return 0
   }
+  /** through the hero's eyes his own torch or lantern is not seen, but it shines (VLKingFirstPerson.cpp: FPLight, FPFill): how far it burns, which it is, and where it is held */
+  readonly held = { burn: 0, lantern: false, at: new THREE.Vector3(), seed: 0 }
+  private eyesId = 0; private eyesCam: THREE.Camera | null = null
   /** the mark of one who has no battle of his own (the archers on the towers): degrees his shot is raised, or null */
   private aimP: number | null = null
 
@@ -260,6 +263,8 @@ export class Troops {
         return
       }
       const go = Math.hypot(u.vx, u.vy), [X, Y, Z] = put(0.1, 0.21, riding ? 0.86 : 0.72)
+      // (his own, through his eyes: from where it hangs at his left hip, a wider and softer pool: 1.8 times the reach, TorchEyesReach)
+      if (u.id === this.eyesId) { const H = this.held; H.burn = l.torch; H.lantern = true; H.seed = seed; H.at.set(X, Y, Z); if (l.torch > 0) L.light(X, Y, Z, 0.34 * l.torch, 7.5 * 1.8, seed); return }
       if (unseen) { if (l.torch > 0) L.light(X, Y, Z, 0.34 * l.torch, 7.5, seed) } else L.lantern(X, Y, Z, yaw + Math.PI / 2, 0.16 * Math.min(1, go / 3) * Math.sin(l.f * 0.52), l.torch, seed)
       return
     }
@@ -270,6 +275,8 @@ export class Troops {
     if (dt > 0) { const q = Math.min(1, dt * 6), vx = Math.max(-6, Math.min(6, (X - l.tx) / dt)), vz = Math.max(-6, Math.min(6, (Z - l.tz) / dt)); l.fx += (-vx * 0.085 - l.fx) * q; l.fz += (-vz * 0.085 - l.fz) * q }
     l.tx = X; l.tz = Z
     const burn = Math.min(1, Math.max(0, (l.torch - 0.55) / 0.35))
+    // (through his own eyes the torch is in his left hand, out of view: its light from there, 30 cm ahead of the eyes, 45 to their left and 5 below)
+    if (u.id === this.eyesId && this.eyesCam) { const H = this.held; H.burn = burn; H.lantern = false; H.seed = seed; H.at.set(-0.45, -0.05, -0.3).applyMatrix4(this.eyesCam.matrixWorld); if (burn) L.light(H.at.x, H.at.y, H.at.z, burn, 11 * 1.8, seed); return }
     if (unseen) { if (burn) L.light(X, Y + 0.6, Z, burn, 11, seed) } else L.torch(X, Y, Z, yaw + Math.PI / 2, e, burn, l.fx, l.fz, seed)
   }
 
@@ -278,7 +285,7 @@ export class Troops {
     for (const b of this.view.values()) b.clear()
     for (const b of this.cast.values()) b.clear()
     for (const b of this.gold.values()) b.clear()
-    this.tris = 0; this.hasCasters = false
+    this.tris = 0; this.hasCasters = false; this.eyesId = hidden; this.eyesCam = cam; this.held.burn = 0
     const live = this.live; live.clear()
     let big = 0      // (a figure larger than its kind: the Catapult Tower's man)
     const put = (u: Unit, name: string, x: number, y: number, z: number, yaw: number, fade: number, flash: number, id: number, clipOverride?: [Clip, number], unseen = false, tilt = 0, seated = 0) => {

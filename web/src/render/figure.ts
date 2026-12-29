@@ -105,7 +105,7 @@ export class Rig {
   private id: Record<string, number> = {}
   private cols: number[][] = []
   private elbow: [number, number]; private thigh: number; private shin: number; private hip: number
-  private bow: { side: number; arm: number; fore: number; frame: Q; along: V; back: V; mid: V; draw: number; drawFore: number; grip: V } | null = null
+  private bow: { side: number; arm: number; fore: number; frame: Q; turned: Q; along: V; back: V; mid: V; draw: number; drawFore: number; grip: V } | null = null
   /** each kind's own bow (VLTroop.cpp BeginPlay): seconds to the quiver and as long again to the string; where the quiver's mouth is and how far up it the
    *  hand takes hold (m); how the bow is carried: the arm out and forward (degrees), how much of the gait's swing it takes; the string back in three stages */
   readonly reach: number; private quiver = QUIVER; private mouth = 0.29; private carryOut = 8; private carryPitch = 26; private carrySwing = 0.3; private staged = false
@@ -148,7 +148,14 @@ export class Rig {
     if (I.Bow !== undefined) {
       const fore = this.parent[I.Bow], right = fore === I.ForeR, U = this.piv[I.BowStringU], L = this.piv[I.BowStringL], along = U.clone().sub(L).normalize(), string = U.clone().add(L).multiplyScalar(0.5).sub(this.piv[I.Bow])
       const mid = string.clone(), back = string.clone().addScaledVector(along, -string.dot(along)).normalize(), drawFore = right ? I.ForeL : I.ForeR
-      this.bow = { side: right ? -1 : 1, arm: right ? I.ArmR : I.ArmL, fore, frame: this.hold(new THREE.Quaternion(), along, string).invert(), along, back, mid, draw: right ? I.ArmL : I.ArmR, drawFore, grip: (I.Arrow !== undefined ? this.piv[I.Arrow] : this.piv[drawFore].clone().setY(this.piv[drawFore].y - 0.28)).clone().sub(this.piv[drawFore]) }
+      // the bow is turned in the fist, about its own length, until its string lies 32 degrees inside the forearm (towards the body when the
+      // forearm points ahead) and not out to the side as it was modelled (VLArcherCombat.cpp Setup: BowCant, GripRest)
+      const side = right ? -1 : 1, grip = this.off[I.Bow], toElbow = grip.clone().negate().addScaledVector(along, grip.dot(along)).normalize(), inside = new THREE.Vector3().crossVectors(along, toElbow)
+      if (inside.x * side > 0) inside.negate()
+      const canted = toElbow.clone().multiplyScalar(C(32 * D)).addScaledVector(inside, S(32 * D)).normalize()
+      let cant = Math.atan2(new THREE.Vector3().crossVectors(back, canted).dot(along), back.dot(canted))
+      if (back.clone().applyAxisAngle(along, cant).distanceTo(canted) > 0.05) cant = -cant
+      this.bow = { side, arm: right ? I.ArmR : I.ArmL, fore, frame: this.hold(new THREE.Quaternion(), along, canted).invert(), turned: new THREE.Quaternion().setFromAxisAngle(along, cant), along, back, mid, draw: right ? I.ArmL : I.ArmR, drawFore, grip: (I.Arrow !== undefined ? this.piv[I.Arrow] : this.piv[drawFore].clone().setY(this.piv[drawFore].y - 0.28)).clone().sub(this.piv[drawFore]) }
     }
   }
   /** the turn of a bow that stands along `up` with its string towards `back` */
@@ -261,6 +268,7 @@ export class Rig {
     // ---------------------------------------------------------------- the bones
     const q = this.q, w = this.w, rel = this.rel, I = this.id, vault = seated > 0 && seated < 1 ? S(Math.PI * seated) : 0
     for (const r of rel) r.identity()
+    if (this.bow) rel[I.Bow].copy(this.bow.turned)
     if (seated > 0) {
       p[PTWIST] *= 1 - seated; p[PSIDE] *= 1 - seated; p[PLEAN] *= 1 - seated
       if (f.swing < 0 && draw < 0.5) {
