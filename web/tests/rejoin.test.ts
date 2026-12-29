@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
-import { after, before, test } from 'node:test'
+import { after, afterEach, before, test } from 'node:test'
 import WebSocket from 'ws'
 import { Room, type Setup, type Shared } from '../src/net/link.ts'
 import { Orders, sum } from '../src/net/orders.ts'
@@ -21,13 +21,16 @@ before(async () => {
   for (let i = 0; i < 60; i++) { const ok = await new Promise<boolean>((r) => { const w = new WebSocket(URL_); w.on('open', () => { w.close(); r(true) }); w.on('error', () => r(false)) }); if (ok) return; await wait(50) }
 })
 after(() => { server.kill() })
+// (all pages here share one storage: one left at its table by a test that failed would hand the next test its own seat)
+const open = new Set<Page>()
+afterEach(() => { for (const p of open) p.room.leave(); open.clear(); store.clear() })
 
 /** a player's page without its picture: his link and his battle */
 class Page {
   w!: World; o!: Orders; ais: Commander[] = []; setup!: Setup; sums = new Map<number, number>(); began = -1; sent = false; gone = ''
   room: Room
   constructor(hello: ConstructorParameters<typeof Room>[1], gives = true) {
-    const r = this.room = new Room(URL_, hello)
+    const r = this.room = new Room(URL_, hello); open.add(this)
     r.onStart = (s, state) => this.start(s, state)
     r.onFetch = () => (gives && this.w ? { snap: take({ w: this.w, o: this.o, ais: this.ais }), sum: sum(this.w) } : null)
     r.onGone = (why) => { this.gone = why }
@@ -42,6 +45,8 @@ class Page {
 const play = async (ms: number, ...pages: Page[]) => { for (const t = Date.now(); Date.now() - t < ms; ) { for (const p of pages) p.run(); await wait(20) } }
 const alike = (a: Page, b: Page) => { let n = 0; for (const [t, s] of b.sums) if (a.sums.has(t)) { assert.equal(s, a.sums.get(t), `step ${t}`); n++ } assert.ok(n > 3, `${n} moments compared`) }
 const until = async (ok: () => boolean, what: string, ...pages: Page[]) => { for (let i = 0; i < 300; i++) { if (ok()) return; for (const p of pages) p.run(); await wait(20) } throw new Error('never: ' + what) }
+/** the two come to stand at the same step, however slow the computer is just now */
+const level = (a: Page, b: Page) => until(() => Math.abs(a.w.tick - b.w.tick) < 8, 'level with the other', a, b)
 const begin = async (gives = true) => {
   const a = new Page({ t: 'make', name: 'Ann' }, gives); await until(() => !!a.room.lobby, 'a room')
   const b = new Page({ t: 'join', name: 'Ben', code: a.room.code }); await until(() => !!b.room.lobby, 'joined'); const key = JSON.parse(store.get('sr-seat')!) as { code: string; key: string }
@@ -57,12 +62,12 @@ test('the battle as it stands comes from the other player, and goes on alike', a
   const c = new Page({ t: 'again', ...key }); await until(() => !!c.w, 'back', a)
   assert.ok(c.sent && c.began > 40, `begun at step ${c.began}`)
   c.room.send({ c: 'move', u: c.w.units.filter((u) => u.team === 1).map((u) => u.id), x: 60, y: 40 } as never)
-  await play(2500, a, c); alike(a, c); assert.ok(Math.abs(a.w.tick - c.w.tick) < 8); end(c)
+  await play(2500, a, c); alike(a, c); await level(a, c); end(c)
 })
 test('one who fell behind on an open page gets it in the place of his own', async () => {
   const { a, b, end } = await begin(), old = b.w
   const line = b.room as unknown as { url: string; ws: { close(): void } }; line.url = 'ws://127.0.0.1:9/ws'; line.ws.close(); b.sums.clear(); await play(3000, a); line.url = URL_
-  await until(() => b.w !== old, 'a new battle', a); assert.ok(b.sent); await play(1500, a, b); alike(a, b); assert.ok(Math.abs(a.w.tick - b.w.tick) < 8); end()
+  await until(() => b.w !== old, 'a new battle', a); assert.ok(b.sent); await play(1500, a, b); alike(a, b); await level(a, b); end()
 })
 test('nobody can give it: every order since the beginning', async () => {
   const { a, key, end } = await begin(false)

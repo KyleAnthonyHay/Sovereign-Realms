@@ -6,7 +6,7 @@ import { figureRows, type Pace } from './figbake.ts'
 
 export const FRAMES = 24
 // ('stand': one still row, what a walk's steps grow out of; 'bash': a blow with the bow; 'aim..': the shot raised 25 and 50 degrees, lowered 20 and 40)
-export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead', 'ride', 'rideAttack', 'pray', 'attack2', 'attack3', 'stand', 'bash', 'aimU1', 'aimU2', 'aimD1', 'aimD2'] as const
+export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead', 'ride', 'rideAttack', 'attack2', 'attack3', 'stand', 'bash', 'aimU1', 'aimU2', 'aimD1', 'aimD2'] as const
 /** the shot's pitches, degrees: the level clip, then those above; the level clip, then those below */
 export const AIM_UP = [0, 25, 50], AIM_DOWN = [0, -20, -40]
 export type Clip = (typeof CLIPS)[number]
@@ -56,11 +56,6 @@ function pose(kind: string, clip: Clip, t: number): Pose {
   if (clip === 'ride') {
     const b = S(p) * 0.04
     return { ...base, ...cape(p, 0.45, 0.09), ...SEAT, Body: [0.05 + b, 0, 0], Chest: [0.04, 0, 0], Head: [-0.07 - b, 0, 0], ArmL: [-0.6 + b, 0, 0.1], ForeL: [-0.75, 0, 0], ArmR: [spear ? -0.35 : -0.55 + b, 0, -0.1], ForeR: [spear ? -0.4 : -0.75, 0, 0], ...(spear ? { 'Sword@': [0.1, 0, 0] as E } : {}), ...(bow ? { 'Bow@': [0.2, 0, 0] as E } : {}) }
-  }
-  // on one knee, head bowed
-  if (clip === 'pray') {
-    const b = S(p) * 0.015
-    return { ...base, ...cape(p, 0.06, 0.02), rootAt: [0, -0.3, 0], Body: [0.16 + b, 0, 0], Chest: [0.1, 0, 0], Head: [0.42 + b, 0, 0], ArmL: [-0.49, -1.12, 0.35], ForeL: [-0.73, 0, 0], ArmR: [-0.49, 1.12, -0.35], ForeR: [-0.73, 0, 0], LegL: [-1.35, 0, 0.05], ShinL: [1.35, 0, 0], LegR: [0.12, 0, -0.05], ShinR: [1.45, 0, 0], ...(bow ? { 'Bow@': [0.3, 0, 0] as E } : {}) }
   }
   if (clip === 'idle') {
     const b = S(p) * 0.02

@@ -121,7 +121,9 @@ input[type=range] { width: 100%; accent-color: var(--gold) }
 .fps { position: absolute; left: 10px; top: 8px; font: 11px monospace; color: #9f9; text-shadow: 0 1px 2px #000; white-space: pre; pointer-events: none !important }
 .tip { position: absolute; padding: 5px 9px; font-size: 12px; pointer-events: none !important; white-space: pre; transform: translate(16px, 14px) }
 [hidden] { display: none !important }
-@container (max-width: 1420px) { .hcall { left: 0; top: -50px } .hmount ~ .hrow .hcall { top: -50px } .hsys:not(.low) { bottom: 110px } }
+/* no room beside the longest row of keys: up at the right, as in third person */
+@container (max-width: 1800px) { .hsys.low { left: auto; right: 12px; bottom: 76px } }
+@container (max-width: 1420px) { .hcall { left: 0; top: -50px } .hmount ~ .hrow .hcall { top: -50px } .hsys, .hsys.low { bottom: 110px } }
 @media (max-width: 1500px) { .top .c { padding: 0 10px } }
 input.field { width: 100%; font: 700 17px Roboto; color: var(--text); background: rgba(0, 0, 0, .35); border: 1px solid var(--edge); border-radius: 7px; padding: 11px 14px; user-select: text; -webkit-user-select: text } input.field.code { width: 130px; text-transform: uppercase; letter-spacing: 4px; text-align: center }
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px } .side { border: 1px solid var(--edge2); border-radius: 7px; padding: 12px 14px; min-height: 104px; display: flex; flex-direction: column; gap: 3px } .side b { color: var(--gold); margin-bottom: 4px } .side.on { border-color: var(--gold); background: rgba(240, 180, 64, .1) } .side:hover { border-color: var(--gold) }

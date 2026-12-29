@@ -105,7 +105,7 @@ void main(){
 const RIGS_MORE = ['U_CatTower']
 const KEYS = { king: 'U_KingB', jonathan: 'U_Jonathan', swordsman: 'U_Swordsman', spearman: 'U_Spearman', archer: 'U_Archer', longbowman: 'U_Longbowman', builder: 'U_Builder', spy: 'U_Spy', catapult: 'U_Catapult' } as const
 const RIGS: string[] = [...Object.values(KEYS), ...RIGS_MORE]
-const CLIP_ID: Record<Clip, number> = { idle: 0, walk: 1, run: 2, attack: 3, work: 4, dead: 5, ride: 6, rideAttack: 7, pray: 8, attack2: 9, attack3: 10, stand: 11, bash: 12, aimU1: 13, aimU2: 14, aimD1: 15, aimD2: 16 }
+const CLIP_ID = Object.fromEntries(CLIPS.map((c, i) => [c, i])) as Record<Clip, number>
 const AIM_ROWS = [[CLIP_ID.attack, CLIP_ID.aimU1, CLIP_ID.aimU2], [CLIP_ID.attack, CLIP_ID.aimD1, CLIP_ID.aimD2]], BOWMEN = new Set<string>(['U_Archer', 'U_Longbowman', 'U_Jonathan', 'U_Spy'])
 const CUT_CLIP: Clip[] = ['attack', 'attack2', 'attack3'], CUTTERS = new Set<string>(['king', 'swordsman', 'spearman', 'builder'])
 const BK: [number, number, number] = [0, 0, 0]
@@ -211,7 +211,6 @@ export class Troops {
     if (swing >= 0 && u.bow) { const DRAW = drawOf(u.kind), on = u.on ? 'rideAttack' : 'attack'; return u.bow === 5 ? ['bash', Math.min(1, swing / (u.kind === 'longbowman' ? 0.65 : 0.42))] : [on, swing < DRAW || !u.struck ? Math.min(1, swing / DRAW) * 0.64 : 0.64 + 0.36 * Math.min(1, (swing - DRAW) / looseOf(u.kind))] }
     if (swing >= 0) { const every = u.ctrl ? (u.r.ranged ? u.r.hitAt + 0.3 : 0.62) : u.r.hitAt + 0.4, hit = u.ctrl ? (u.r.ranged ? u.r.hitAt * 0.7 : 0.28) : u.r.hitAt, at = u.r.ranged ? 0.64 : 0.52; return [u.on ? 'rideAttack' : 'attack', swing < hit ? (swing / hit) * at : at + ((swing - hit) / Math.max(0.05, every - hit)) * (1 - at)] }
     if (u.on) return ['ride', -1 / IDLE_LOOP]
-    if (u.praying) return ['pray', -0.25]
     if (u.working) return ['work', -1]            // (the hammer's three blows take a second)
     const v = Math.hypot(u.vx, u.vy)
     if (v < 0.35) return ['idle', -1 / IDLE_LOOP]
@@ -250,8 +249,8 @@ export class Troops {
     const back = u.kind === 'spy', lantern = back || u.kind === 'archer' || u.kind === 'longbowman' || u.kind === 'jonathan', arm = this.arms.get(name)
     if ((!lantern && !arm) || u.kind === 'catapult') return
     // (each has his own dusk and his own moment, so that an army does not light up as one)
-    const seed = ((id * 0.61803) % 1 + 1) % 1, at = 0.3 + 0.12 * seed, want = !u.dead && clip !== 'pray' && this.light < (l.out ? at + 0.22 : at)
-    if (want !== l.out) { l.wait -= dt; if (l.wait <= 0 || u.dead || clip === 'pray') { l.out = want; l.wait = 0.4 + 3 * ((seed * 7.3) % 1) } }
+    const seed = ((id * 0.61803) % 1 + 1) % 1, at = 0.3 + 0.12 * seed, want = !u.dead && this.light < (l.out ? at + 0.22 : at)
+    if (want !== l.out) { l.wait -= dt; if (l.wait <= 0 || u.dead) { l.out = want; l.wait = 0.4 + 3 * ((seed * 7.3) % 1) } }
     l.torch = Math.min(1, Math.max(0, l.torch + (l.out ? dt : -dt) / (u.dead ? 0.3 : 1.2)))
     if (l.torch <= 0 && !lantern) return
     const s = Math.sin(yaw), c = Math.cos(yaw), L = this.lamps!
@@ -308,7 +307,7 @@ export class Troops {
       const fresh = !l
       if (!l) this.looks.set(id, (l = { clip: -1, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1, on: 0, ax: x, ay: y, az: z, lx: x, ly: y, lz: z, up: 9, torch: 0, wait: 0, out: false, fx: 0, fz: 0, tx: x, tz: -y, draw: 0, armed: -99, owed: 0, dur: UPON, ayaw: yaw, side: 1, sx: x, sy: y, sz: z, syaw: yaw, fig: null, of: null, cut: 2, was: -1, began: -99, tw: 0, leg: -1, swung: -99, mt: 0.14, gait: 0, o: 0, ow: 0, fo: 0, fw: 0, pitch: 0 }))
       // the heroes and the Spy are posed joint by joint, but for what they do with both hands or lying down
-      const F = this.figs.get(name), free = F && !u.dead && clip !== 'pray' && clip !== 'work' && (l?.fig || F.free.length)
+      const F = this.figs.get(name), free = F && !u.dead && clip !== 'work' && (l?.fig || F.free.length)
       // those who share the clips cut as the heroes do: the side slash, the diagonal cut, the rising cut, one after the other while the
       // fight lasts, each landing when the blow does; the battle stance is held a second after the last (VLKing.cpp: Attack, GuardSeconds)
       if (!free && !clipOverride && CUTTERS.has(u.kind) && !u.dead) {
@@ -409,7 +408,7 @@ export class Troops {
       let un = 0
       if (sheathes(name)) {
         if (u.swing >= 0 || (u.target && !u.ctrl)) l.armed = now
-        const out = !!u.dead || u.swing >= 0 || (clip !== 'pray' && now - l.armed < 5)
+        const out = !!u.dead || u.swing >= 0 || now - l.armed < 5
         l.draw = Math.min(1, Math.max(0, l.draw + (out ? dt / (u.swing >= 0 ? 0.14 : 0.5) : -dt / 0.5))); if (u.ctrl && u.hand && !u.dead) l.draw = u.hand.drawn; un = (1 - l.draw) * 0.998
       }
       const write = (q: Batch) => { const o = q.add(x, z - fade * 1.3, -y, yaw + Math.PI / 2, f0 + un, f1, w, tilt), c = q.c!; c[o] = scale; c[o + 1] = (u.team === ME.team ? 0 : 1) + raise; c[o + 2] = flash; c[o + 3] = legs; const d = q.d!; d[o] = o0; d[o + 1] = w0; d[o + 2] = off; d[o + 3] = ow }
