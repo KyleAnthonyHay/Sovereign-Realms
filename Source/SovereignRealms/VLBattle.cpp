@@ -150,10 +150,16 @@ namespace VLRules
 					{ 0, 0, 0.f, 13, 60, 8400.f, 600, 1, 36.f }, { 300, 0, 80.f, 27, 80, 10500.f, 1000, 2, 36.f }, { 550, 150, 90.f, 40, 100, 12600.f, 1500, 2, 40.f },
 					{ 850, 300, 110.f, 53, 125, 14700.f, 2200, 3, 40.f }, { 1200, 450, 130.f, 70, 150, 16800.f, 3000, 3, 44.f }, { 1650, 650, 150.f, 87, 175, 18900.f, 4000, 4, 44.f },
 					{ 2200, 900, 180.f, 109, 200, 21000.f, 5500, 4, 48.f } };
-				for (const auto& X : C)
+				// what the castle brings in itself, gold and food each, every payout (the owner, 2026-12-10: "a small
+				// amount of both gold and wheat", a little more each level): 3 to 9, 30 to 90 a minute, against a
+				// level-1 farm's 140 food and a level-1 mine's 100 gold
+				const int32 Income[7] = { 3, 4, 5, 6, 7, 8, 9 };
+				for (int32 i = 0; i < 7; ++i)
 				{
+					const auto& X = C[i];
 					FLevel L = Make(X.G, X.F, X.S, X.Hp);
 					L.Housing = X.H; L.Ceiling = X.C; L.Storage = X.St; L.Archers = X.A; L.Damage = X.D; L.Interval = 1.4f; L.Range = 1000.f;
+					L.Income.Gold = Income[i]; L.Income.Food = Income[i];
 					Castle.Add(L);
 				}
 				// the Watchtower: 50 / 85 / 120 damage every 1.2 / 0.95 / 0.8 s, reach 43.2 / 48.6 / 54 m (as far as it sees: 24 / 27 / 30 m until 2026-11-24)
@@ -1789,6 +1795,18 @@ int32 UVLBattle::GetPopulationCap(int32 Team) const
 	return FMath::Min(Housing, GetPopulationCeiling(Team));
 }
 
+int32 UVLBattle::PayoutOf(const FVLBuildingState& B, EVLRes Res)
+{
+	const VLRules::FLevel& L = VLRules::Level(B.Kind, B.Level);
+	switch (B.Kind)
+	{
+	case EVLBuilding::Farm: return Res == EVLRes::Food ? L.Yield : 0;
+	case EVLBuilding::Mine: return Res == EVLRes::Gold ? L.Yield : 0;
+	case EVLBuilding::Castle: return Res == EVLRes::Gold ? L.Income.Gold : L.Income.Food;
+	default: return 0;
+	}
+}
+
 float UVLBattle::IncomeScale(int32 Team) const
 {
 	const FVLCommander* C = (Team == 0 || Team == 1) ? Commanders[Team].Get() : nullptr;
@@ -1801,9 +1819,9 @@ float UVLBattle::GetIncomePerMinute(int32 Team, EVLRes Res) const
 	float Sum = 0.f;
 	for (const FVLBuildingState& B : Buildings)
 	{
-		if (B.Kind == Kind && B.Team == Team && B.IsAlive() && !B.IsSite())
+		if (B.Team == Team && B.IsAlive() && !B.IsSite())
 		{
-			Sum += FMath::RoundToFloat(VLRules::Level(Kind, B.Level).Yield * IncomeScale(Team));
+			Sum += FMath::RoundToFloat(PayoutOf(B, Res) * IncomeScale(Team));
 		}
 	}
 	return Sum * 60.f / VLRules::PayoutInterval;
@@ -1840,7 +1858,7 @@ void UVLBattle::TickEconomy(float Dt)
 	for (FVLBuildingState& B : Buildings)
 	{
 		AActor* A = B.Actor.Get();
-		if (!B.IsWorking() || (B.Kind != EVLBuilding::Farm && B.Kind != EVLBuilding::Mine))
+		if (!B.IsWorking() || (B.Kind != EVLBuilding::Farm && B.Kind != EVLBuilding::Mine && B.Kind != EVLBuilding::Castle))
 		{
 			continue;           // (a site, or one under repair, pays nothing)
 		}
@@ -1849,32 +1867,41 @@ void UVLBattle::TickEconomy(float Dt)
 		{
 			continue;
 		}
-		// the harvest / the ore comes in: no workers here, it simply arrives (FarmPayoutInterval, MinePayoutInterval)
+		// the harvest / the ore / the castle's own small income comes in: no workers here, it simply arrives
+		// (FarmPayoutInterval, MinePayoutInterval). The castle pays both: its gold shown a little above its food.
 		B.Payout -= VLRules::PayoutInterval;
-		const bool bGold = B.Kind == EVLBuilding::Mine;
-		const int32 Amount = FMath::RoundToInt(VLRules::Level(B.Kind, B.Level).Yield * IncomeScale(B.Team));
-		if (B.Team == 0 || B.Team == 1)
+		const bool bBoth = PayoutOf(B, EVLRes::Gold) > 0 && PayoutOf(B, EVLRes::Food) > 0;
+		for (const EVLRes Res : { EVLRes::Gold, EVLRes::Food })
 		{
-			FVLKingdom& K = Kingdoms[B.Team];
-			const int32 Was = bGold ? K.Gold : K.Food;
-			AddStock(B.Team, bGold ? EVLRes::Gold : EVLRes::Food, Amount);
-			K.Earned[bGold ? 0 : 1] += Amount;
-			K.Wasted[bGold ? 0 : 1] += Amount - ((bGold ? K.Gold : K.Food) - Was);       // (beyond the stores: lost)
-		}
-		if (B.Team == Player && Amount > 0)
-		{
-			FVector Origin, Extent;
-			A->GetActorBounds(true, Origin, Extent);
-			AddPopup(Origin + FVector(0.f, 0.f, Extent.Z * 0.8f), Amount, bGold);
-		}
-		else if (bNetHost && B.Team == Enemy && Amount > 0)
-		{
-			// (the joining player's payout: the number and its sound are that game's to show)
-			FVector Origin, Extent;
-			A->GetActorBounds(true, Origin, Extent);
-			if (AVLPlayerController* Remote = VLNet::RemoteController(this))
+			const bool bGold = Res == EVLRes::Gold;
+			const int32 Amount = FMath::RoundToInt(PayoutOf(B, Res) * IncomeScale(B.Team));
+			if (Amount <= 0)
 			{
-				Remote->ClientPopup(Origin + FVector(0.f, 0.f, Extent.Z * 0.8f), Amount, bGold);
+				continue;
+			}
+			if (B.Team == 0 || B.Team == 1)
+			{
+				FVLKingdom& K = Kingdoms[B.Team];
+				const int32 Was = bGold ? K.Gold : K.Food;
+				AddStock(B.Team, Res, Amount);
+				K.Earned[bGold ? 0 : 1] += Amount;
+				K.Wasted[bGold ? 0 : 1] += Amount - ((bGold ? K.Gold : K.Food) - Was);       // (beyond the stores: lost)
+			}
+			if (B.Team != Player && !(bNetHost && B.Team == Enemy))
+			{
+				continue;
+			}
+			FVector Origin, Extent;
+			A->GetActorBounds(true, Origin, Extent);
+			const FVector At = Origin + FVector(0.f, 0.f, Extent.Z * (bBoth ? (bGold ? 0.95f : 0.65f) : 0.8f));
+			if (B.Team == Player)
+			{
+				AddPopup(At, Amount, bGold);
+			}
+			else if (AVLPlayerController* Remote = VLNet::RemoteController(this))
+			{
+				// (the joining player's payout: the number and its sound are that game's to show)
+				Remote->ClientPopup(At, Amount, bGold);
 			}
 		}
 	}
@@ -2409,7 +2436,8 @@ FString UVLBattle::Describe(const FVLBuildingState& B) const
 	switch (B.Kind)
 	{
 	case EVLBuilding::Castle:
-		return FString::Printf(TEXT("Houses %d, troop ceiling %d, stores %d each; %d archer(s) on its corners (%.0f a shot)"), L.Housing, L.Ceiling, L.Storage, VLRules::CastleCorners(B.Level), L.Damage);
+		return FString::Printf(TEXT("Houses %d, troop ceiling %d, stores %d each; +%d gold and +%d food every %.0f s; %d archer(s) on its corners (%.0f a shot)"),
+			L.Housing, L.Ceiling, L.Storage, L.Income.Gold, L.Income.Food, VLRules::PayoutInterval, VLRules::CastleCorners(B.Level), L.Damage);
 	case EVLBuilding::Farm:
 		return FString::Printf(TEXT("+%d food every %.0f s, houses %d troops"), L.Yield, VLRules::PayoutInterval, L.Housing);
 	case EVLBuilding::Mine:

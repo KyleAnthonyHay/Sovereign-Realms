@@ -976,6 +976,10 @@ void AVLHUD::CastleUnlocks(int32 From, int32 To, TArray<FUnlock>& Out) const
 		Out.Add({ EVLIcon::Bow, FString::Printf(TEXT("Archers on its walls %d > %d   ·   arrows %.0f > %.0f"), A0.Archers, N.Archers, A0.Damage, N.Damage), false });
 	}
 	Out.Add({ EVLIcon::Coin, FString::Printf(TEXT("Stores hold %d > %d gold and food"), A0.Storage, N.Storage), false });
+	if (N.Income.Gold != A0.Income.Gold || N.Income.Food != A0.Income.Food)
+	{
+		Out.Add({ EVLIcon::Food, FString::Printf(TEXT("Brings in %d > %d gold and %d > %d food every %.0f s"), A0.Income.Gold, N.Income.Gold, A0.Income.Food, N.Income.Food, VLRules::PayoutInterval), false });
+	}
 	Out.Add({ EVLIcon::Castle, FString::Printf(TEXT("Walls %.0f > %.0f"), A0.Health, N.Health), false });
 	// things new at exactly this level: the storehouses' next levels
 	for (int32 L = 2; L <= VLRules::NumLevels(EVLBuilding::Granary); ++L)
@@ -2326,7 +2330,11 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 	Text(St->Name, X + U(52.f), Y - U(2.f), U(22.f), bPlayer ? GoldBright : (bNeutral ? Parchment : FLinearColor(1.f, 0.55f, 0.45f, 1.f)), AlignLeft, Bold);
 	{
 		FString SubLine = bPlayer ? (St->Team == UVLBattle::Mine() ? TEXT("Your kingdom") : TEXT("Enemy kingdom  ·  yours to command (dev)")) : (bNeutral ? TEXT("Neutral: nobody's") : TEXT("Enemy kingdom"));
-		if (St->Kind == EVLBuilding::Castle) { SubLine += FString::Printf(TEXT("  ·  level %d of %d  ·  houses %d"), St->Level, NumLevels, Lv.Housing); }
+		if (St->Kind == EVLBuilding::Castle)
+		{
+			SubLine += FString::Printf(TEXT("  ·  level %d of %d  ·  houses %d  ·  +%d gold +%d food / %.0f s"), St->Level, NumLevels, Lv.Housing,
+				FMath::RoundToInt(Lv.Income.Gold * Battle->IncomeScale(St->Team)), FMath::RoundToInt(Lv.Income.Food * Battle->IncomeScale(St->Team)), VLRules::PayoutInterval);
+		}
 		else if (NumLevels > 1) { SubLine += FString::Printf(TEXT("  ·  level %d of %d"), St->Level, NumLevels); }
 		if (Frac < DamagedFraction) { SubLine += TEXT("  ·  badly damaged"); }
 		// (attack ground, UVLBattle::OrderBuildingFire: the tab on the panel's top edge gives it and, lit, shows it: below)

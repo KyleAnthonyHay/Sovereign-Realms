@@ -143,6 +143,7 @@ namespace VLRules
 		int32 Ceiling = 0;            // the castle: the most troops the kingdom may field
 		int32 Storage = 0;            // the castle: gold and food it holds (each); a granary / treasury: its own resource
 		int32 Yield = 0;              // a farm's food / a mine's gold per payout
+		FVLCost Income;               // the castle: the gold and the food it brings in itself per payout
 		int32 Archers = 0;            // defence: shots per volley
 		float Damage = 0.f;
 		float Interval = 0.f;
@@ -159,7 +160,7 @@ namespace VLRules
 	// three troops while the first harvests come in. They were 320 / 200 when the maps placed farms.)
 	constexpr int32 StartGold = 400;
 	constexpr int32 StartFood = 300;
-	constexpr float PayoutInterval = 6.f;       // farms and mines
+	constexpr float PayoutInterval = 6.f;       // farms, mines and the castle
 	constexpr int32 StartSwordsmen = 5;          // each side, when a match starts on a map with both castles (3 + 2 until the 200 cap, 2026-11-29)
 	constexpr int32 StartArchers = 3;
 	constexpr int32 RecruitBatch = 5;            // Shift + Train
@@ -733,8 +734,11 @@ public:
 	int32 GetPopulationCeiling(int32 Team) const;
 	float GetIncomePerMinute(int32 Team, EVLRes Res) const;
 	const FVLKingdom& GetKingdom(int32 Team) const { return Kingdoms[FMath::Clamp(Team, 0, 1)]; }
-	/** The share of its farms' and mines' output a kingdom gets (the commander's difficulty; 1 for the player). */
+	/** The share of its farms', mines' and castle's output a kingdom gets (the commander's difficulty; 1 for the player). */
 	float IncomeScale(int32 Team) const;
+	/** What a building brings in of a resource each payout (VLRules::PayoutInterval), before IncomeScale: a farm's food,
+	 *  a mine's gold, the castle's own small gold and food (VLRules::FLevel::Income); 0 for everything else. */
+	static int32 PayoutOf(const FVLBuildingState& B, EVLRes Res);
 
 	// ---- training
 	/** The troop a building trains ("Swordsman", "Archer"; the castle: "Spy", and "Builder" when asked by name) or empty. */

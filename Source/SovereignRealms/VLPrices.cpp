@@ -50,6 +50,7 @@ uint32 VLRules::EconomyFingerprint()
 				Cost(Lv.Cost);
 				Tenths(Lv.Seconds);
 				V.Add(Lv.Housing); V.Add(Lv.Ceiling); V.Add(Lv.Storage); V.Add(Lv.Yield); V.Add(Lv.CastleLevel);
+				Cost(Lv.Income);
 				Tenths(Lv.TrainSpeed);
 			}
 		}

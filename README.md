@@ -785,7 +785,9 @@ level the upgrade needs):
 What they hold is added to the castle's own stores (600 food and 600 gold at castle level 1, 1000 / 1500 / 2200 / 3000
 / 4000 / 5500 at levels 2 to 7), and income beyond the total is lost (`UVLBattle::GetStorage` / `AddStock`). A side
 starts with 300 food and 400 gold; a farm brings 14 food every 6 s (20 / 27 at levels 2 / 3), so three farms fill the
-castle's 600 food in well under a minute. A level-1 Granary (120 gold) lifts that to 1000; at level 3 it holds 1600,
+castle's 600 food in well under a minute. **The castle brings in a little of both itself** (the owner, 2026-12-10): 3 gold and 3 food every
+6 s at level 1, one more of each a level to 9 at level 7 (30 to 90 a minute; `VLRules::FLevel::Income`,
+`UVLBattle::PayoutOf`), with the "+N" popups over it; not while it is under repair. A level-1 Granary (120 gold) lifts that to 1000; at level 3 it holds 1600,
 a little more than a level-3 castle's own 1500, so one fully raised Granary doubles a mid-game kingdom's food stores.
 
 - **The menu**: the Build button left of the selection panel (or **B**); tabs Economy / Military / Defence (clicked; Tab is
@@ -1904,7 +1906,7 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   until one of the player's eyes is within 45 % of its reach; still deferred: drawing it half seen. Its Roam order (O) is in (see *Standing orders*), choosing
   ground it has not been to lately instead of unexplored ground.
 - **Buildings** (health, then by level): Castle 8400 (houses 13, troop ceiling 60, stores 600 each, 1 archer on its
-  corners: 36 every 1.4 s to 10 m; 7 levels to 109 / 200 / 5500 (housing and ceilings x5/3 on 2026-11-29: they were 8 / 36 to 64 / 120), 4 archers and 21000 health; it was 12000 to 30000 until
+  corners: 36 every 1.4 s to 10 m; 3 gold and 3 food of its own every 6 s; 7 levels to 109 / 200 / 5500, 9 gold and 9 food (housing and ceilings x5/3 on 2026-11-29: they were 8 / 36 to 64 / 120), 4 archers and 21000 health; it was 12000 to 30000 until
   2026-11-23; **its archers stand on its corner turrets, which have health of their own**: see *The castle's corners*), Barracks 1600, Archery Range 1400 (levels:
   training x1.35 / x1.8), Farm 1000 (14 food every 6 s, houses 7; levels 20 / 27, 10 / 13), Gold Mine 1250 (10 gold
   every 6 s; levels 16 / 23), Watch Tower 1800 (shoots 35 every 1.2 s to 43.2 m; levels 60 / 85, 0.95 / 0.8 s, 48.6 / 54 m: as far as it sees (24 / 27 / 30 m until 2026-11-24); it was 50 / 85 / 120
