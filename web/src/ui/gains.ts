@@ -68,7 +68,7 @@ export function workOf(g: Game, b: Building, live: Live): HTMLElement | null {
     const t = line(); live.push(() => set(t, `Level ${b.level}: ${L.dmg} damage every ${L.every} s  ·  archers ${b.guards.length} / ${b.level}${b.guards.length < b.level ? ` (next in ${Math.ceil(b.restock)} s)` : ''}`))
     out.push(t, h('div.wl', null, `Base reach ${Math.round(L.range!)} m (+30% max downhill)`), own && b.level < 3 ? h('div.wl', null, 'Upgrades add archers') : null)
   } else if (b.kind === 'cattower') {
-    const t = line(); live.push(() => set(t, `Burning boulders: ${L.dmg} in a ${STONE.towerBlast} m blast every ${L.every} s   ·   ${b.mending ? 'out of action' : b.cool > 0.3 ? 'reloading' : b.target || b.aim ? 'taking aim' : 'ready, no foe in reach'}`))
+    const t = line(); live.push(() => set(t, `Burning boulders: ${L.dmg} in a ${STONE.towerBlast} m blast every ${L.every} s   ·   ${b.mending ? 'out of action' : b.wind > 0 ? 'winding down' : b.cool > 0.3 ? 'reloading' : b.target || b.aim ? 'taking aim' : 'ready, no foe in reach'}`))
     out.push(t, h('div.wl', null, `Base reach ${RULES.catMin} to ${L.range} m (+30% max downhill)`), h('div.wl', null, 'It throws by itself, never at its own side.'))
   } else if (b.kind === 'castle') out.push(h('div.wl', null, icon(I.bow, 16), `${L.shots} on its corners: ${L.dmg} damage every ${L.every} s, reach ${L.range} m`))
   else if (!own && BUILDINGS[b.kind].trains) { const t = line(); live.push(() => set(t, b.queue.length ? `${b.queue.length} in training` : '')); out.push(h('div.wl', null, `Trains ${TROOPS[BUILDINGS[b.kind].trains![0]].plural}.`), t) }

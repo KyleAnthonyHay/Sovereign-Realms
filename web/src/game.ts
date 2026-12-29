@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import type { Assets } from './core/assets.ts'
 import type { Sound } from './core/audio.ts'
 import { Soundscape } from './core/soundscape.ts'
+import { Shuffle } from './core/shuffle.ts'
 import { ME } from './core/me.ts'
 import { BUILDINGS, GUARD, RULES, TROOPS, type BuildingKind, type Stance, type UnitKind } from './core/rules.ts'
 import type { ShipKind } from './core/ships.ts'
@@ -144,7 +145,7 @@ export class Game {
   private _lray = new THREE.Ray()
   private ended = false
   private lastAlert: { x: number; y: number } | null = null
-  private marching = 0
+  private shuffle = new Shuffle()
   private scape0: Soundscape | null = null
   private get scape() { return (this.scape0 ??= new Soundscape(this.world.map)) }
   private legs = 0                          // points laid of the patrol under way
@@ -159,6 +160,7 @@ export class Game {
   constructor(a: Assets, view: View, sound: Sound, set: Settings, over: HTMLCanvasElement, link: Link, setup: Setup, back: Kept | null = null, state: Snap | null = null) {
     this.back = back; this.there = !!state
     this.view = view; this.sound = sound; this.set = set
+    view.scenery.felling.thud = (x, y) => { if (this.world.sight[this.team][this.world.seeCell(x, y)] === 1) this.sound.at('collapse', x, y, 0.22, 1, 50) }
     this.link = link; this.setup = setup; this.team = ME.team = setup.players.find((p) => p.id === setup.you)?.side ?? 0
     this.world = new World(a.map, { difficulty: setup.difficulty, seed: setup.seed, trees: view.scenery.trees, crowns: view.scenery.crowns, fells: view.scenery.fells, mode: setup.mode, fog: setup.fog, heroes: setup.heroes ?? [setup.players.some((p) => p.side === 0), setup.players.some((p) => p.side === 1)] }); this.orders = new Orders(this.world)
     this.orders.dev = !link.online || (!!setup.mode && setup.mode !== 'normal'); if (link.online) this.orders.host = setup.players.find((p) => p.host)?.id ?? -2
@@ -833,7 +835,7 @@ export class Game {
     for (const e of w.events) {
       switch (e.e) {
         case 'swing': if (see(e.x, e.y)) { const u = w.around(e.x, e.y, 0.4)[0]; S.at('swing', e.x, e.y, u?.r.hero ? 0.3 : 0.195) } break
-        case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 3 ? 0.42 : 0.273); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55); if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 3) this.eye.shake = Math.max(this.eye.shake, 0.35) } break
+        case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, 0.55, 1, 35); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55); if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 3) this.eye.shake = Math.max(this.eye.shake, 0.35) } break
         case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.45); this.view.life.struck(w, e.x, e.y, e.z) } break
         case 'bow': if (see(e.x, e.y)) { S.at('bow', e.x, e.y, 0.3); S.at('arrowFly', e.x, e.y, 0.1, 1.6) } break
         case 'arrowHit': if (see(e.x, e.y)) { S.at('arrowHit', e.x, e.y, 0.4); fx.chips(e.x, e.z, -e.y, 3, [0.6, 0.5, 0.4], 1.6, 0.06) } break
@@ -844,13 +846,13 @@ export class Game {
         case 'winding': if (see(e.x, e.y)) S.at('wood', e.x, e.y, 0.45, 1, 45); break
         case 'blow': { const u = w.unit(e.id!), bash = e.kind === 'bash'; if (u && see(e.x, e.y)) { const yaw = u.on && u.ctrl ? u.ctrl.yaw : bash ? u.aimYaw : u.yaw; if (this.view.life.knock(w, e.x, e.y, Math.cos(yaw), Math.sin(yaw), bash ? 1.9 : 2.3, bash ? 7 : 24, bash ? 0.3 : 0.2)) S.at(bash ? 'arrowWood' : 'hitBuilding', e.x, e.y, bash ? 0.28 : 0.4) } break }
         case 'boom': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, this.view.life.boom(w, e.x, e.y, e.z, e.yaw, e.kind === 'big') ? 0.95 : 0.7, 1, 90); S.at('catapult', e.x, e.y, 0.6, 1, 60); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < this.eye.span * .52) this.eye.shake = Math.max(this.eye.shake, this.hero ? .76 : .3) } break
-        case 'death': if (see(e.x, e.y)) { if (e.kind === 'catapult') { S.at('collapse', e.x, e.y, 0.8, 1, 80); fx.chips(e.x, e.z + 1.5, -e.y, 12, [0.5, 0.36, 0.22], 3.4, 0.14); fx.chips(e.x, e.z + 0.9, -e.y, 14, [0.3, 0.18, 0.09], 4.2, 0.2); fx.chips(e.x, e.z + 0.9, -e.y, 8, [0.16, 0.1, 0.06], 3.6, 0.16); fx.dust(e.x, e.z + 0.4, -e.y, 7, 1.6) } else S.at('death', e.x, e.y, 0.5); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
-        case 'collapse': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.8); if (e.kind === 'corner') fx.collapse(e.x, e.z, -e.y, 3) } break
-        case 'hammer': if (e.kind === 'chop') S.at('arrowWood', e.x, e.y, 0.6, 1, 50); else S.at(Math.random() < 0.15 ? 'wood' : 'hammer', e.x, e.y, 0.34); break
+        case 'death': if (see(e.x, e.y)) { if (e.kind === 'catapult') { S.at('hitBuilding', e.x, e.y, 0.8, 1, 80); fx.chips(e.x, e.z + 1.5, -e.y, 12, [0.5, 0.36, 0.22], 3.4, 0.14); fx.chips(e.x, e.z + 0.9, -e.y, 14, [0.3, 0.18, 0.09], 4.2, 0.2); fx.chips(e.x, e.z + 0.9, -e.y, 8, [0.16, 0.1, 0.06], 3.6, 0.16); fx.dust(e.x, e.z + 0.4, -e.y, 7, 1.6) } else S.at('death', e.x, e.y, 0.5); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
+        case 'collapse': if (see(e.x, e.y)) { if (e.kind === 'corner') { S.at('hitBuilding', e.x, e.y, 0.7, 1, 50); fx.collapse(e.x, e.z, -e.y, 3) } else S.at('collapse', e.x, e.y, 0.8) } break
+        case 'hammer': if (e.kind === 'chop') S.at('arrowWood', e.x, e.y, 0.34, 1, 45); else S.at(Math.random() < 0.15 ? 'wood' : 'hammer', e.x, e.y, 0.34); break
         case 'pay': if (e.team === this.team) this.pops.push({ x: e.x, y: e.y, z: e.z, t: 0, text: `+${e.gold || e.food}`, gold: e.gold > 0 }); if (e.team === this.team) this.paid[e.gold ? 'gold' : 'food'] = performance.now(); if (e.team === this.team) S.at(e.gold ? 'coin' : 'grain', e.x, e.y, 0.22); break
         case 'removedTree': changed = true; break
-        case 'timber': this.view.scenery.topple(e.id, e.yaw!); if (see(e.x, e.y)) S.at('collapse', e.x, e.y, 0.22, 1, 50); break
-        case 'rockfall': this.view.scenery.clearRock(e.id); if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.4, 1, 60); fx.collapse(e.x, e.z, -e.y, 2.2) } break
+        case 'timber': this.view.scenery.topple(e.id, e.yaw!); if (see(e.x, e.y)) S.at('arrowWood', e.x, e.y, 0.6, 1, 50); break        // (the crack as it goes; the thud when it lies: felling.thud)
+        case 'rockfall': this.view.scenery.clearRock(e.id); if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.4, 1, 60); const r = w.works.rocks.find((q) => q.prop === e.id)?.r ?? 1.5; for (let q = 0; q < 24; q++) { const a = q * 2.399963 + Math.random() * 0.6; fx.dust(e.x + Math.cos(a) * r * 0.8, e.z + r * (0.15 + 1.1 * Math.random()), -(e.y + Math.sin(a) * r * 0.8), 1, 1.1, [0.72, 0.68, 0.6], 0.4, 0.15) } } break
         case 'turned': changed = true; this.view.life.turned(e.b.id); if (e.b.kind === 'mine') this.view.scenery.turnMine(e.b); break
         case 'barred': if (e.team === this.team && this.hero && e.id === this.led.id) this.temple.barred(); break
         case 'sky': this.view.shift = e.n[0]; this.view.hour = e.n[1] < 0 ? null : e.n[1]; this.view.rate = e.n[2]; break
@@ -862,8 +864,8 @@ export class Game {
         case 'lostBuilding': if (e.team === this.team) this.note(`Your ${e.b.name} has been destroyed`, 18, true, { x: e.b.cx, y: e.b.cy }); else this.note(`The enemy's ${e.b.name} is destroyed`, 16, false, { x: e.b.cx, y: e.b.cy }); break
         case 'trained': if (e.team === this.team) { S.play('ready', 0.45); if (TROOPS[e.kind].hero || e.kind === 'spy' || e.kind === 'builder' || e.kind === 'catapult' || e.kind === 'horse') this.note(e.kind === 'jonathan' ? 'Prince Jonathan, the archer, has come to your Temple (J: play him)' : e.kind === 'horse' ? 'Horse ready. Press Shift nearby to ride.' : `${TROOPS[e.kind].name} ready`, 26, false, { x: e.u.x, y: e.u.y }) } break
         // (troops only when it happens out of view, and not at every blow)
-        case 'attacked': if (e.team === this.team && (e.b || (Math.hypot(e.x - this.eye.focus.x, e.y + this.eye.focus.z) > 30 && performance.now() - this.struck > 15000))) { if (!e.b) this.struck = performance.now(); this.note(e.what, 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6); this.ping(e.x, e.y, [1, 0.25, 0.15]) } break
-        case 'fallen': if (e.team === this.team) this.note(e.kind === 'king' ? `King David has fallen! He will rise again at the Temple in ${RULES.respawn} s` : `Jonathan has fallen! He will return to the Temple in ${RULES.respawn} s`, 18, true); else this.note(`The enemy's ${e.kind === 'king' ? 'king' : 'Jonathan'} has fallen`, 16); break
+        case 'attacked': if (e.team === this.team && (e.b || (Math.hypot(e.x - this.eye.focus.x, e.y + this.eye.focus.z) > 30 && performance.now() - this.struck > 15000))) { if (!e.b) this.struck = performance.now(); this.note(e.what, 17, true, { x: e.x, y: e.y }); S.play('alert', e.b ? 0.55 : 0.5); this.ping(e.x, e.y, [1, 0.25, 0.15]) } break
+        case 'fallen': if (e.team === this.team) S.play('alert', 0.6); if (e.team === this.team) this.note(e.kind === 'king' ? `King David has fallen! He will rise again at the Temple in ${RULES.respawn} s` : `Jonathan has fallen! He will return to the Temple in ${RULES.respawn} s`, 18, true); else this.note(`The enemy's ${e.kind === 'king' ? 'king' : 'Jonathan'} has fallen`, 16); break
         case 'risen': if (e.team === this.team) { this.note(`${TROOPS[e.kind].name} has returned to the Temple${e.kind === 'jonathan' ? ' (J: play him)' : ''}`, 30); S.play('ready', 0.6) } break
         case 'note': if (e.team === this.team) { this.note(e.text, e.bad ? 31 : 26, e.bad, e.x !== undefined ? { x: e.x, y: e.y! } : undefined); S.play(e.bad ? 'error' : 'click', 0.4) } break
         case 'cannon': S.at('cannon', e.x, e.y, 0.9, 0.95); if (see(e.x, e.y)) fx.cannon(e.x, e.z, -e.y, e.yaw!); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 22) this.eye.shake = Math.max(this.eye.shake, this.hero ? 0.5 : 0.16); break
@@ -880,9 +882,7 @@ export class Game {
     }
     w.events.length = 0
     if (changed) this.view.changed(w)
-    this.scape.step(S, w, this.team, DT)
-    // feet
-    if (w.tick % 7 === 0 && this.eye.span < 80) { const f = this.eye.focus; let m = 0; for (const u of w.around(f.x, -f.z, this.eye.span * 0.7)) { if (Math.hypot(u.vx, u.vy) < 1.5) continue; m++ } this.marching = m }
+    this.scape.step(S, w, this.team, DT); this.shuffle.step(S, w, this.team, DT)
   }
   /** the lion's voice, wings and paws, and the saddle's */
   private beast(e: Extract<Event, { e: 'beast' }>, seen: boolean) {
@@ -906,11 +906,12 @@ export class Game {
     S.at(n, e.x, e.y, v)
   }
   private voices() {
-    const e = this.eye, near = Math.min(1, 70 / e.span), day = this.view.day.light
+    const e = this.eye, day = this.view.day.light
     this.scape.voices(this.sound, this.world, this.team, this.view.day.dark)
-    // (not in the original: a little wind on the heights and from far above, the tramp of many feet, a bird now and then)
-    this.sound.level('wind', 0.4 * Math.min(0.5, e.span / 500 + Math.max(0, this.world.map.stand(e.focus.x, -e.focus.z) - 30) / 250)); this.sound.level('march', Math.min(0.5, this.marching / 40) * near)
-    if (Math.random() < 0.05 * day && this.world.over < 0) this.sound.play('birds', 0.08, 1, Math.random() * 1.6 - 0.8)
+    // (not in the original: a little wind on the heights and from far above, a bird now and then. Both stay under the original's own
+    // quietest bed (the land's air, 0.15) and follow the ambience slider. The tramp of feet is the original's: core/shuffle.ts)
+    this.sound.level('wind', 0.1 * Math.min(0.5, e.span / 500 + Math.max(0, this.world.map.stand(e.focus.x, -e.focus.z) - 30) / 250))
+    if (Math.random() < 0.05 * day && this.world.over < 0) this.sound.play('birds', 0.04, 1, Math.random() * 1.6 - 0.8, true)
   }
 
   private ground3d(dt: number) {

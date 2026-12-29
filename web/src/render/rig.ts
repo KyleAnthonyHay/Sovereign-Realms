@@ -2,9 +2,10 @@
 import * as THREE from 'three'
 import type { Model } from './models.ts'
 import { crewCrank, towerRows } from './towerengine.ts'
+import { figureRows, type Pace } from './figbake.ts'
 
 export const FRAMES = 24
-export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead', 'ride', 'rideAttack', 'pray'] as const
+export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead', 'ride', 'rideAttack', 'pray', 'attack2', 'attack3'] as const
 export type Clip = (typeof CLIPS)[number]
 type E = [number, number, number]
 /** turns about x (forward / back), y, z in radians, by bone; '@' = held to the world, not to the parent; '>' = moved by so much
@@ -36,6 +37,7 @@ const SEAT = { LegL: astride(1), LegR: astride(-1), ShinL: [0.995, 0, 0] as E, S
 
 const bowman = (k: string) => /Archer|Longbowman|Jonathan|Spy/.test(k)
 function pose(kind: string, clip: Clip, t: number): Pose {
+  if (clip === 'attack2' || clip === 'attack3') clip = 'attack'
   const p = t * TAU, spear = kind === 'U_Spearman', bow = bowman(kind), left = kind === 'U_Jonathan'           // (Jonathan holds his bow in the right hand)
   const B = left ? 'R' : 'L', D = left ? 'L' : 'R', sg = left ? -1 : 1
   if (clip === 'dead') {
@@ -152,7 +154,7 @@ function drawRows(bones: { name: string; pivot: number[] }[], carry: (n: string)
   }
 }
 
-export function bakeRig(name: string, model: Model) {
+export function bakeRig(name: string, model: Model, pace?: Pace) {
   const bones = model.bones!.map((b) => ({ ...b })), nb = bones.length, W = nb * 3, sets = carries(name) ? 2 : 1, draws = sheathes(name) ? DRAWS : 0, rows = name === 'U_CatTower' ? towerRows() : null, Hh = rows ? rows.length : FRAMES * CLIPS.length * sets + draws, data = new Float32Array(W * Hh * 4)
   const id = (n: string) => bones.findIndex((b) => b.name === n)
   if (id('Sword') >= 0 && id('HandR') >= 0) bones[id('Sword')].parent = id('HandR')
@@ -189,11 +191,16 @@ export function bakeRig(name: string, model: Model) {
   else for (let set = 0; set < sets; set++) CLIPS.forEach((clip, c0) => {
     const ci = c0 + set * CLIPS.length
     for (let f = 0; f < FRAMES; f++) {
-      const once = clip === 'attack' || clip === 'dead' || (name === 'U_Catapult' && clip === 'work') || (name === 'U_Builder' && clip === 'rideAttack')
+      const once = clip === 'attack' || clip === 'attack2' || clip === 'attack3' || clip === 'dead' || (name === 'U_Catapult' && clip === 'work') || (name === 'U_Builder' && clip === 'rideAttack')
       const t = f / (once ? FRAMES - 1 : FRAMES), ps = name === 'U_Catapult' ? engine(clip, t) : pose(name, clip, t)
       if (set && clip !== 'dead') Object.assign(ps, TORCH)
       row(ps, ci * FRAMES + f, draws > 0 && !set && clip === 'idle' && !f)
     }
+  })
+  // the men's own movements are the original's, joint by joint (figbake.ts); what is left above: prayer, the bowmen's shot, the crank
+  if (pace && !rows && name !== 'U_Catapult') for (let set = 0; set < sets; set++) figureRows(name, model, pace, FRAMES, set, (clip, f, r) => {
+    if (clip === 'carry') { if (!set && !f && draws) { const mat = (n: string) => { const o = id(n) * 12; return new THREE.Matrix4().set(r[o], r[o + 1], r[o + 2], r[o + 3], r[o + 4], r[o + 5], r[o + 6], r[o + 7], r[o + 8], r[o + 9], r[o + 10], r[o + 11], 0, 0, 0, 1) }; drawRows(bones, mat, (i, n, m4) => { const m = m4.elements, o = ((Hh - draws + i) * W + id(n) * 3) * 4; for (let q = 0; q < 3; q++) for (let c = 0; c < 4; c++) data[o + q * 4 + c] = m[c * 4 + q] }) } return }
+    const c0 = (CLIPS as readonly string[]).indexOf(clip); if (c0 >= 0) data.set(r, ((c0 + set * CLIPS.length) * FRAMES + f) * W * 4)
   })
   const tex = new THREE.DataTexture(data, W, Hh, THREE.RGBAFormat, THREE.FloatType)
   tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.needsUpdate = true

@@ -30,7 +30,7 @@ const SOUNDS = {
   cannon: ['S_CannonFire', 3], stepWood: ['S_Step_Wood', 6, '_n'], stepStone: ['S_Step_Cement', 8, '_n'], mount: ['S_Mount_Mount', 1], dismount: ['S_Mount_Dismount', 1], bowDraw: ['S_BowDraw', 1],
   summon: ['S_Juda_Summon', 1], growl: ['S_Juda_Growl', 1], growlB: ['S_Juda_GrowlB', 1], lionDeath: ['S_Juda_Death', 1], flap: ['S_Juda_Flap', 3, 'n'], sand: ['S_Juda_Sand', 1], thud: ['S_Juda_Thud', 1],
   boat: ['Owner/S_BoatLoop', 1], night: ['Owner/S_NightLoop', 1], roll: ['Owner/S_CatapultRollLoop', 1],
-  ambient: ['S_AmbientLoop', 1], wind: ['S_WindLoop', 1], march: ['S_MarchLoop', 1], river: ['Owner/S_RiverLoop', 1], coast: ['Owner/S_CoastLoop', 1], load: ['Owner/S_CatapultLoad', 1], holyWind: ['Temple/S_HolyWind', 1],
+  ambient: ['S_AmbientLoop', 1], wind: ['S_WindLoop', 1], shuffle: ['S_Step_Carpet', 8, '_n'], river: ['Owner/S_RiverLoop', 1], coast: ['Owner/S_CoastLoop', 1], load: ['Owner/S_CatapultLoad', 1], holyWind: ['Temple/S_HolyWind', 1],
 }
 fs.mkdirSync(`${OUT}/audio`, { recursive: true })
 const list = {}

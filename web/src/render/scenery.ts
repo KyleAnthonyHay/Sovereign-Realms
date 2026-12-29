@@ -2,7 +2,7 @@
 import { ME } from '../core/me.ts'
 import * as THREE from 'three'
 import type { GameMap } from '../core/map.ts'
-import { BUILDINGS } from '../core/rules.ts'
+import { BUILDINGS, RULES } from '../core/rules.ts'
 import type { Building, World } from '../sim/world.ts'
 import { houses, housesVersion } from './seen.ts'
 import type { Plan } from '../sites.ts'
@@ -11,7 +11,7 @@ import { Fields } from './fields.ts'
 import type { Fx } from './fx.ts'
 import { Batches, GHOST, type Models } from './models.ts'
 
-interface Item { m: string; x: number; y: number; z: number; yaw: number; s: number; r: number; h: number; team: number; far: number; tree: number; cast: boolean; prop?: number; gone?: boolean; yaw0?: number }
+interface Item { m: string; x: number; y: number; z: number; yaw: number; s: number; r: number; h: number; team: number; far: number; tree: number; cast: boolean; prop?: number; gone?: boolean; yaw0?: number; s0?: number; z0?: number; done?: number; puff?: number }
 interface ItemCell { box: THREE.Box3; cx: number; cy: number; rad: number; items: Item[] }
 const CELL = 24, ICELL = 48, RAD = Math.PI / 180
 const TREE = /Pine|Blossom|Tree2/
@@ -50,7 +50,7 @@ export class Scenery {
   /** free plans, drawn in blue */
   plans: Plan[] = []
   private byTree: Item[] = []; private byProp = new Map<number, Item>()
-  private felling: Felling; fields: Fields
+  readonly felling: Felling; fields: Fields
   lights: { x: number; y: number; z: number; id: number }[] = []
 
   constructor(models: Models, map: GameMap, scatter: Uint8Array, scene: THREE.Scene, shadow: THREE.Scene) {
@@ -133,12 +133,23 @@ export class Scenery {
     for (const i of world.felled) if (fresh && !this.down[i] && this.byTree[i]) { const b = world.buildings.reduce<Building | null>((a, q) => (!a || Math.hypot(q.cx - this.byTree[i].x, q.cy - this.byTree[i].y) < Math.hypot(a.cx - this.byTree[i].x, a.cy - this.byTree[i].y) ? q : a), null); this.topple(i, b ? Math.atan2(this.byTree[i].y - b.cy, this.byTree[i].x - b.cx) : i) }
     world.felled.length = 0
     for (let i = 0; i < up.length; i++) this.down[i] = up[i] ? 0 : 1
-    const gone = new Set(world.works.gone); for (const r of world.works.rocks) { const t = this.byProp.get(r.prop); if (t) t.gone = gone.has(r.prop) }
+    const gone = new Set(world.works.gone); world.works.rocks.forEach((r, i) => { const t = this.byProp.get(r.prop); if (!t) return; t.gone = gone.has(r.prop); if (t.s0 !== undefined && !world.works.chop.has(-1 - i)) { t.s = t.s0; t.z = t.z0!; t.s0 = undefined } })
     this.map.meta.mines.forEach((_, i) => this.frames(i, world.buildings.find((b) => b.mine === i)?.yaw ?? null))
     this.fields.settle(world); this.dirty = true
   }
   /** falling trees and those being worked at */
-  fall(world: World, dt: number, fx: Fx) { this.fields.update(dt); if (this.felling.update(world, this.byTree, this.down, dt, fx)) this.dirty = true }
+  fall(world: World, dt: number, fx: Fx) {
+    this.fields.update(dt); if (this.felling.update(world, this.byTree, this.down, dt, fx)) this.dirty = true
+    // a rock that is worked at shrinks to 70 % and sinks by 4 % of its height, with a puff of stone dust every 0.6 s (VLRocks.cpp)
+    for (const [i, c] of world.works.chop) {
+      if (i >= 0) continue
+      const r = world.works.rocks[-1 - i], t = r && this.byProp.get(r.prop); if (!t || t.gone) continue
+      if (t.s0 === undefined) { t.s0 = t.s; t.z0 = t.z; t.done = c.t; t.puff = 0 }
+      const F = Math.min(1, c.t / RULES.rock), s = t.s0 * (1 - 0.3 * F)
+      if (Math.abs(s - t.s) > t.s0 * 0.004) { t.s = s; t.z = t.z0! - t.h * 0.04 * F; this.dirty = true }
+      if (c.t > t.done!) { t.puff! -= c.t - t.done!; t.done = c.t; if (t.puff! <= 0) { t.puff = 0.6; for (let q = 0; q < 3; q++) { const a = q * 2.399963 + Math.random() * 0.6; fx.dust(r.x + Math.cos(a) * r.r * 0.8, t.z + t.h * (0.1 + 0.6 * Math.random()) * 0.7, -(r.y + Math.sin(a) * r.r * 0.8), 1, 0.5, [0.72, 0.68, 0.6], 0.34, 0.1) } } }
+    }
+  }
   /** the grass on land that was made up, or let down again */
   regrow(world: World) {
     const cells = new Set<number>(this.risen); this.risen.clear()

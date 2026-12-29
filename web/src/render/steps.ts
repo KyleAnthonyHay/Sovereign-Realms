@@ -48,6 +48,8 @@ export class Steps {
         }
       }
       if (s.skid || (s.fall && s.fall <= 150)) continue
+      // (only the heroes and the beasts have footfalls of their own, VLTroop.cpp: the troops' steps are the shuffle, core/shuffle.ts)
+      if (!u.r.hero && !s.paw) continue
       let fade = 1; if (!mine) { const d = Math.hypot(s.x - x, s.y - y); fade = 1 - Math.min(1, Math.max(0, (d - NEAR) / (FAR - NEAR))); fade *= fade * Math.min(1, 60 / (span + 1)); if (fade < 0.02 || voices >= VOICES) continue; voices++ }
       const r = s.fall ? 1 : Math.min(1, s.r)
       S.step(this.under(w, s), fade * (0.09 + 0.08 * r) * (1 - 0.15 * Math.random()), (1 + 0.1 * r) * (0.94 + 0.12 * Math.random()) * (s.paw ? 0.78 : 1), mine)

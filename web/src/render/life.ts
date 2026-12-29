@@ -21,7 +21,7 @@ import { G } from './shade.ts'
 
 const RAD = Math.PI / 180, rnd = Math.random, clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)), ease = (x: number) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x) }
 type C3 = [number, number, number]
-const STONE: C3 = [0.55, 0.53, 0.48], WOOD: C3 = [0.5, 0.36, 0.22], ROOF: C3 = [0.42, 0.2, 0.14], DUST: C3 = [0.66, 0.6, 0.5]
+const STONE: C3 = [0.55, 0.53, 0.48], WOOD: C3 = [0.5, 0.36, 0.22], THATCH: C3 = [0.74, 0.54, 0.16], SLATE: C3 = [0.48, 0.47, 0.45], TILES: C3 = [0.16, 0.32, 0.11], DUST: C3 = [0.66, 0.6, 0.5]
 const stone = (m: string) => /Castle|Tower|Treasury|Church|TownHall|Mine/.test(m)
 /** where smoke leaves a roof, in the model's own axes, 12 cm over the pot */
 const CHIMNEY: Record<string, C3> = {
@@ -181,7 +181,7 @@ export class Life {
         if (d < bd) { second = best; sd = bd; best = i; bd = d } else if (d < sd) { second = i; sd = d }
       }
       if (second >= 0 && rnd() < 0.3) best = second
-      if (best >= 0 && !st.used[best]) { st.used[best] = 1; lit.push({ x: P[best * 3], y: P[best * 3 + 1], z: P[best * 3 + 2], s: lit.length % 4 === 3 ? 2.9 : 1.8 * (0.85 + 0.3 * rnd()), t: 0, out: -1, seed: rnd(), at: best }); alight++ }
+      if (best >= 0 && !st.used[best]) { st.used[best] = 1; lit.push({ x: P[best * 3], y: P[best * 3 + 1], z: P[best * 3 + 2], s: (lit.length % 4 === 0 && best < (st.roofs || n) ? 2.9 : 1.8) * (0.85 + 0.3 * rnd()), t: 0, out: -1, seed: rnd(), at: best }); alight++ }
       st.next = alight < 2 ? 0 : 1.1 + rnd() * 1.1
     } else if (alight > want && st.next <= 0) {
       // mended: the last one lit goes out
@@ -254,7 +254,7 @@ export class Life {
     if (b) {
       // the house's own wall and roof, and the dust of its roof
       const wall = stone(b.model) ? STONE : WOOD
-      fx.chips(x, z + 0.4, -y, 16, wall, 6.5, 0.24); fx.chips(x, z + 0.6, -y, 10, ROOF, 5.5, 0.2); fx.dust(x, z + 0.8, -y, 10 * thick, 2.2, [0.6, 0.55, 0.5], 0.45 * night, 2 * thick)
+      fx.chips(x, z + 0.4, -y, 16, wall, 6.5, 0.24); fx.chips(x, z + 0.6, -y, 10, b.kind === 'granary' || b.kind === 'farm' ? THATCH : b.kind === 'castle' || b.kind === 'mine' ? SLATE : TILES, 5.5, 0.2); fx.dust(x, z + 0.8, -y, 10 * thick, 2.2, [0.6, 0.55, 0.5], 0.45 * night, 2 * thick)
     } else {
       // clods and dust of what it struck: earth, turf, sand, stone, a bridge's planks (the original's surfaces, ground.ts)
       const D = DUSTS[groundAt(m, this.floor, x, y)], c = D.thin
