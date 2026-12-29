@@ -12,8 +12,8 @@ export const LOOSE: Shape = 5
 const GAP = 1.25
 type P = [number, number]
 
-/** where each stands: the shape's middle on (x, y), facing `face` (else the way they go) */
-export function slots(us: Unit[], x: number, y: number, shape: Shape, face?: number): P[] {
+/** where each stands: the shape's middle on (x, y), facing `face` (else the way they go); lead: he who leads them has the middle of the front among his own kind */
+export function slots(us: Unit[], x: number, y: number, shape: Shape, face?: number, lead: Unit | null = null): P[] {
   const n = us.length, out: P[] = us.map(() => [x, y])
   if (n <= 1) return out
   let cx = 0, cy = 0, hx = 0, hy = 0
@@ -30,7 +30,7 @@ export function slots(us: Unit[], x: number, y: number, shape: Shape, face?: num
     const men = us.map((_, i) => i).filter((i) => !us[i].r.siege), f = atan2(fy, fx)
     let back = 0.5 * 3.8 * Math.floor((engines.length - 1) / 4)
     if (men.length) {
-      const s = slots(men.map((i) => us[i]), x, y, shape, f)
+      const s = slots(men.map((i) => us[i]), x, y, shape, f, lead?.r.siege ? null : lead)
       back = 0
       men.forEach((i, k) => { out[i] = s[k]; back = Math.min(back, (s[k][0] - x) * fx + (s[k][1] - y) * fy) })
       back -= 3.2
@@ -46,7 +46,9 @@ export function slots(us: Unit[], x: number, y: number, shape: Shape, face?: num
     us.forEach((u, i) => { out[i] = [x + (u.x - cx) * k, y + (u.y - cy) * k] })
     return out
   }
-  const ranged = (i: number) => us[i].r.ranged
+  const ranged = (i: number) => us[i].r.ranged, L = lead ? us.indexOf(lead) : -1
+  const ahead4 = (i: number) => { const a = out[i][0] - x, b = out[i][1] - y; return (a * fx + b * fy) * 4 - Math.abs(a * rx + b * ry) }
+  const toFront = (own: number[]) => { let best = L, s = -1e9; for (const i of own) { const q = ahead4(i); if (q > s + 0.01) { s = q; best = i } } const p = out[L]; out[L] = out[best]; out[best] = p }
   if (shape === 0) {
     // the heroes ahead, the blades behind them, then the bows; the Spy and the Builders on the flanks of the rear rank
     const wide = GAP * 1.1, deep = GAP * 1.2, heroes: number[] = [], melee: number[] = [], bows: number[] = [], rear: number[] = []
@@ -78,6 +80,7 @@ export function slots(us: Unit[], x: number, y: number, shape: Shape, face?: num
     let back = 0
     for (const a of at) back = Math.min(back, a[0])
     at.forEach((a, i) => { const q = a[0] - back / 2; out[i] = [x + fx * q + rx * a[1], y + fy * q + ry * a[1]] })
+    if (L >= 0 && !heroes.length && !rear.includes(L)) toFront((ranged(L) ? bows : melee).sort((a, b) => a - b))
     return out
   }
   let cols = Math.min(12, Math.max(1, Math.ceil(Math.sqrt(n * 2.2))))
@@ -95,6 +98,7 @@ export function slots(us: Unit[], x: number, y: number, shape: Shape, face?: num
   }
   const off = ((ranks.length - 1) / 2) * GAP
   ranks.forEach((r, j) => r.forEach((i, k) => { const a = off - j * GAP, b = (k - (r.length - 1) / 2) * GAP; out[i] = [x + fx * a + rx * b, y + fy * a + ry * b] }))
+  if (L >= 0) toFront(us.map((_, i) => i).filter((i) => ranged(i) === ranged(L)))
   return out
 }
 
@@ -292,7 +296,7 @@ export class Command {
     if (hyp(prev[0] - R.x, prev[1] - R.y) > 4) return true
     C.push([R.x, R.y])
     const K = C.length, ang = R.face ?? atan2(C[K - 1][1] - C[K - 2][1], C[K - 1][0] - C[K - 2][0]), mx = cos(ang), my = sin(ang)
-    const S = slots(us, R.x, R.y, m.shape, ang), fit = w.fit(us, S, R.x, R.y)
+    const S = slots(us, R.x, R.y, m.shape, ang, w.platoons.leaderOf(us)), fit = w.fit(us, S, R.x, R.y)
     const dir: P[] = []
     for (let k = 0; k < K - 1; k++) {
       const a = unit(C[k + 1][0] - C[k][0], C[k + 1][1] - C[k][1]), b = k ? unit(C[k][0] - C[k - 1][0], C[k][1] - C[k - 1][1]) : a
@@ -384,7 +388,7 @@ export class Command {
     const lead = anchor ?? free.find((u) => w.platoons.leads(u)) ?? free.find((u) => u.r.hero && u.kind !== 'spy') ?? null
     this.clear(free)
     const face = lead ? lead.yaw : atan2(hy, hx), all = lead && !free.includes(lead) ? [...free, lead] : free
-    let raw = slots(all, lead ? lead.x : cx, lead ? lead.y : cy, shape, face)
+    let raw = slots(all, lead ? lead.x : cx, lead ? lead.y : cy, shape, face, lead)
     if (lead) { const p = raw[all.indexOf(lead)], dx = lead.x - p[0], dy = lead.y - p[1]; raw = raw.map(([x, y]) => [x + dx, y + dy]); cx = lead.x; cy = lead.y }
     const S = w.fit(all, raw, cx, cy).slice(0, free.length)
     free.forEach((u, i) => { if (u !== lead && hyp(u.x - S[i][0], u.y - S[i][1]) > 0.35) w.give(u, { t: 'move', x: S[i][0], y: S[i][1], f: w.wayTo(u, S[i][0], S[i][1]), face, walk: true }) })
@@ -406,7 +410,7 @@ export class Command {
       // (while a foe is left whom one of them would go for they wait, six seconds at most)
       if (w.time - h.quiet < 6 && us.some((u) => !w.meek(u) && w.fight.pick(u, u.r.ranged && u.stance === 'hold' ? u.r.reach : u.r.acquire))) continue
       if (h.won) { h.x = 0; h.y = 0; for (const u of us) { h.x += u.x / us.length; h.y += u.y / us.length } }
-      if (h.gap || h.won) h.at = w.fit(us, slots(us, h.x, h.y, h.shape, h.face), h.x, h.y)
+      if (h.gap || h.won) h.at = w.fit(us, slots(us, h.x, h.y, h.shape, h.face, w.platoons.leaderOf(us)), h.x, h.y)
       this.own(() => us.forEach((u, k) => { const [x, y] = h.at[k], d = hyp(u.x - x, u.y - y); if (d > 0.9) w.give(u, { t: 'amove', x, y, f: w.wayTo(u, x, y), face: h.face, walk: d <= 30 }) }))
       h.gap = h.won = false; h.quiet = -1; h.done = w.time; h.tries++
     }
@@ -418,7 +422,7 @@ export class Command {
   /** there and back, for ever: 1 2 3 2 1 2 ...; loop: 1 2 3 1 2 3 ... */
   patrol(us: Unit[], pts: P[], shape: Shape, loop = false) {
     if (!us.length || !pts.length) return
-    if (pts.length === 1) { this.w.move(us, pts[0][0], pts[0][1], false, false, undefined, shape); return }
+    if (pts.length === 1) { this.w.move(us, pts[0][0], pts[0][1], false, false, undefined, shape, true, true); return }
     this.clear(us)
     const r: Route = { loop, us: us.map((u) => u.id), pts, next: 0, dir: 1, shape, settle: 1.5, tries: 0 }
     this.routes.push(r); this.leg(r, us)

@@ -975,7 +975,7 @@ export class World {
     if (q) { const rest = u.queue; u.queue = []; this.give(u, q); u.queue = rest } else { u.order = { t: 'idle' }; u.homeX = u.x; u.homeY = u.y; u.face = face }
   }
   /** a body of men to a place, each to his own spot in their formation */
-  spots(us: Unit[], x: number, y: number, face?: number, shape: Shape = 0): { u: Unit; x: number; y: number }[] { return this.fit(us, slots(us, x, y, shape, face), x, y).map((p, i) => ({ u: us[i], x: p[0], y: p[1] })) }
+  spots(us: Unit[], x: number, y: number, face?: number, shape: Shape = 0): { u: Unit; x: number; y: number }[] { return this.fit(us, slots(us, x, y, shape, face, this.platoons.leaderOf(us)), x, y).map((p, i) => ({ u: us[i], x: p[0], y: p[1] })) }
   /** places on ground one can stand on: those over a brink or in a wall come to a free one by the middle */
   fit(us: Unit[], S: [number, number][], x: number, y: number): [number, number][] {
     if (!us.length) return []

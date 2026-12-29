@@ -156,7 +156,7 @@ export class Works {
     const site = b.rally && u.kind === 'builder' ? w.siteAt(b.rally.x, b.rally.y, b.team) : null
     if (site) { w.give(u, { t: 'build', id: site.id }); return }
     const to = b.rally ?? { x: b.hx + f.x * 5, y: b.hy + f.y * 5 }, room = u.r.siege ? 2.6 : 1, back = (Math.floor(n / 5) % 3) * 1.3 * room, side = ((n % 5) - 2) * 1.25 * room
-    w.move([u], to.x + f.x * back - f.y * side, to.y + f.y * back + f.x * side, false, false, face)
+    w.move([u], to.x + f.x * back - f.y * side, to.y + f.y * back + f.x * side, false, false, face, 0, true, true)
   }
 
   // ---------------------------------------------------------------- turned where it stands
