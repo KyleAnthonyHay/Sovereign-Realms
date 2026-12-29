@@ -56,6 +56,11 @@ const SWINGS = [
 // (the last: the Builder's hammer at his work, up-down-up, three blows in a second: VLKing.cpp Swings[3])
 SWINGS.push({ at: [0, 0.1, 0.19, 0.29, 0.43, 0.53, 0.64, 0.75, 1], pose: ['', 'lowLeft', 'frontRise', 'highRight', 'diagHit', 'lowLeft', 'frontRise', 'highRight', ''], ease: [0, 0, 1, 2, 1, 2, 1, 2, 0] })
 /** how long each lasts (s), and when its (first) blow lands */
+/** a pair of steps at a walk, cm: the original's StrideLength (DA_*: SM_*.json "stride", 1.8 m where it names none) */
+const STRIDE: Record<string, number> = { U_Archer: 170, U_Longbowman: 176, U_Spy: 260 }
+export const strideOf = (name: string) => STRIDE[name] ?? 180
+/** how much further a figure's feet reach than a troop's: only a hero whose pace is not a troop's (VLKing.cpp StrideScale; the troops keep 1 at any pace) */
+export const paceOf = (name: string, walk: number) => (name === 'U_Jonathan' ? Math.sqrt(walk / 4.2) : 1)
 export const CUT_T = [CUTS[0].T, CUTS[1].T, CUTS[2].T, 1], CUT_HIT = [CUTS[0].hit, CUTS[1].hit, CUTS[2].hit, 0.19]
 function key(name: string, p: P) { guard(p); const k = KEYS[name]; if (k) for (let i = 0; i < k.length; i++) p[PLACE[i]] = k[i] }
 
@@ -104,6 +109,7 @@ export class Rig {
   private q: Q[]; private w: V[]; private rel: Q[]
   private id: Record<string, number> = {}
   private cols: number[][] = []
+  private stride: number
   private elbow: [number, number]; private thigh: number; private shin: number; private hip: number
   private bow: { side: number; arm: number; fore: number; frame: Q; turned: Q; along: V; back: V; mid: V; draw: number; drawFore: number; grip: V } | null = null
   /** each kind's own bow (VLTroop.cpp BeginPlay): seconds to the quiver and as long again to the string; where the quiver's mouth is and how far up it the
@@ -131,7 +137,7 @@ export class Rig {
     this.elbow = model.elbow ?? [14, 33]; this.thigh = y('LegL') - y('ShinL'); this.shin = y('ShinL'); this.hip = y('LegL')
     this.sword = I.Sword !== undefined && I.Sheath !== undefined; this.spy = I.Spyglass !== undefined
     this.weapon = I.Sword ?? I.Hammer ?? -1; if (this.weapon >= 0) this.parent[this.weapon] = I.HandR
-    this.sheath = I.Sheath !== undefined; this.spear = name === 'U_Spearman'; this.david = name === 'U_KingB'
+    this.stride = strideOf(name); this.sheath = I.Sheath !== undefined; this.spear = name === 'U_Spearman'; this.david = name === 'U_KingB'
     this.reach = name === 'U_Jonathan' ? 0.22 : 0.26
     if (name === 'U_Jonathan') { this.quiver = at(0.15643, -0.49384, 0.85543).normalize(); this.mouth = 0.5975; this.carryOut = 16; this.carryPitch = 32; this.staged = true }
     else if (name === 'U_Longbowman') { this.carryOut = 16; this.carryPitch = 52; this.carrySwing = 0.12 }
@@ -170,10 +176,10 @@ export class Rig {
     if (falling) { f.fell = Math.max(0, -vz); if (!f.falling && vz > 0) f.left = S(f.phase) > 0 }
     else if (f.falling) { f.landed = f.fell; f.cv += Math.min(0.036 * f.fell * (1 + 0.24 * (u.kind === 'king' ? step(190, 900, f.fell) : 0)), 34); f.fell = 0 }
     f.falling = falling
-    const want = falling ? Math.min(f.gait, 1) : speed < 12 ? 0 : (1 + clamp((speed - walk) / Math.max(1, run - walk), 0, 1)) * clamp(speed / (walk * 0.8), 0, 1), ss = Math.sqrt(r.walk / 4.2)
+    const want = falling ? Math.min(f.gait, 1) : speed < 12 ? 0 : (1 + clamp((speed - walk) / Math.max(1, run - walk), 0, 1)) * clamp(speed / (walk * 0.8), 0, 1), ss = paceOf(this.name, r.walk)
     f.gait = up ? 0 : f.gait + (want - f.gait) * Math.min(1, dt * 9)
     // (gone backwards the steps run backwards)
-    const stride = 150 * scale * ss * (1 + 0.35 * clamp(f.gait - 1, 0, 1)), back = ahead < -0.3 * Math.abs(right) - 0.05
+    const stride = this.stride * ss * (1 + 0.35 * clamp(f.gait - 1, 0, 1)), back = ahead < -0.3 * Math.abs(right) - 0.05
     f.phase = ((f.phase + (back ? -1 : 1) * (speed / stride) * dt * TAU) % TAU + TAU) % TAU
     f.idle += dt; f.air = to(f.air, falling ? 1 : 0, dt * (falling ? 9 : 14)); f.rise += (clamp(vz / 616, -1, 1) - f.rise) * Math.min(1, dt * 14)
     for (let left = Math.abs(f.crouch) > 1e-4 || Math.abs(f.cv) > 1e-4 ? dt : 0; left > 0;) { const h = Math.min(left, 1 / 90); left -= h; f.cv += (-169 * f.crouch - 20.8 * f.cv) * h; f.crouch += f.cv * h }
@@ -197,7 +203,7 @@ export class Rig {
     else { if (f.swing < 0 || cut < f.swing || kind !== f.kind) { f.carried = f.swing >= 0; if (f.carried) f.carry.set(f.shown); f.kind = kind } f.swing = cut }
     this.tick(f, u, dt, cut, ahead, right, scale)
     const W = clamp(f.gait, 0, 1), R = clamp(f.gait - 1, 0, 1), idle = 1 - W, sw = S(f.phase), cw = C(f.phase), up = !!u.on, breath = up ? 0 : S(f.idle * 1.9), david = this.david
-    const G = smooth(f.guard) * smooth(draw), carry = this.weapon >= 0 ? smooth((draw - 0.6) / 0.4) : 0, rise = Math.max(f.rise, 0), fall = Math.max(-f.rise, 0), ss = Math.sqrt(u.r.walk / 4.2), air = f.air
+    const G = smooth(f.guard) * smooth(draw), carry = this.weapon >= 0 ? smooth((draw - 0.6) / 0.4) : 0, rise = Math.max(f.rise, 0), fall = Math.max(-f.rise, 0), ss = paceOf(this.name, u.r.walk), air = f.air
     p.fill(0)
     // walking and running: the feet are placed along the way he goes, the pelvis rides lowest when they are furthest apart
     p[DROP] = W * (0.5 + 1.5 * R + (3.4 + 1.6 * R) * ss * ss * ss * sw * sw)

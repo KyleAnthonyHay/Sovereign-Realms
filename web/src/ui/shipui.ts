@@ -14,7 +14,7 @@ export class ShipUi {
   readonly root = h('div.shipui'); readonly top = h('div.shipui')
   private docks = new Map<number, HTMLElement>()
   private dialog: HTMLElement | null = null; private count: (() => void) | null = null
-  private pointer = h('canvas.unloadp', { width: 144, height: 176 }) as HTMLCanvasElement; private over = false; private v = new THREE.Vector3()
+  private pointer = h('canvas.unloadp', { width: 168, height: 184 }) as HTMLCanvasElement; private over = false; private v = new THREE.Vector3()
   constructor(g: Game) { this.g = g; this.top.append(this.pointer); this.pointer.hidden = true; g.view.gl.domElement.style.cursor = '' }
 
   frame(now: number) {
@@ -48,11 +48,11 @@ export class ShipUi {
     if (over !== this.over) { this.over = over; view.style.cursor = over ? 'none' : ''; this.pointer.hidden = !over }
     if (!over) return
     const s = g.ships[0], at = g.ground(g.mouse.x, g.mouse.y), ok = !!s && !!at && g.world.fleet.canUnloadTo(s, at.x, at.y)
-    this.pointer.style.transform = `translate(${(g.mouse.x / u - 36).toFixed(1)}px, ${(g.mouse.y / u - 66).toFixed(1)}px)`
-    const c = this.pointer.getContext('2d')!; c.setTransform(2, 0, 0, 2, 0, 0); c.clearRect(0, 0, 72, 88); c.translate(36, 66)
+    this.pointer.style.transform = `translate(${(g.mouse.x / u - 42).toFixed(1)}px, ${(g.mouse.y / u - 70).toFixed(1)}px)`
+    const c = this.pointer.getContext('2d')!; c.setTransform(2, 0, 0, 2, 0, 0); c.clearRect(0, 0, 84, 92); c.translate(42, 70)
     const main = ok ? '#ffd97c' : '#ec5a3e', deep = ok ? '#f0b440' : '#a82c1c', dark = 'rgba(12,13,10,.92)'
     const ring = (k: number, col: string, w: number) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.ellipse(0, 0, 25 * k, 11.5 * k, 0, 0, 7); c.stroke() }
-    if (ok) { const k = (t / 1.15) % 1; ring(1 + 0.4 * k, `rgba(255,217,124,${0.75 * (1 - k) * (1 - k)})`, 1.5) }
+    if (ok) { const k = (t / 1.15) % 1; ring(1 + 0.55 * k, `rgba(255,217,124,${0.75 * (1 - k) * (1 - k)})`, 1.5) }
     ring(1, dark, 5); ring(1, main, 2.5)
     const tip = -6 - (ok ? 2.5 + 2.5 * Math.sin(t * 5) : 9), neck = tip - 17, top = neck - 22, W = 6.5, tri = (x0: number, x1: number, y: number, y1: number, col: string) => { c.fillStyle = col; c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y); c.lineTo(0, y1); c.fill() }
     c.globalAlpha = ok ? 1 : 0.8

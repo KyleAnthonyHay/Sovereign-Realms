@@ -10,7 +10,7 @@ void main(){ vec2 q = floor(gl_FragCoord.xy * .5); gl_FragColor = vec4(film(vec3
 /** the order in which things are drawn: the gold after the land, the units after the gold */
 export const GOLD = 1, UNITS = 2
 /** beyond this it is not seen (metres) */
-export const GOLD_FAR = 260
+export const GOLD_FAR = 400
 /** the gold of one kind: `vs` its own vertex shader, which must know the define GOLD (a step of 30 cm towards the eye) */
 export function goldOf(vs: string, uniforms: Record<string, THREE.IUniform>, defines: Record<string, unknown>) {
   const m = material(vs, FS, { uniforms, defines: { ...defines, GOLD: 1 }, side: THREE.DoubleSide, depthWrite: false }).main

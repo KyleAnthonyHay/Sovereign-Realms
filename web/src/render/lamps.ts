@@ -9,7 +9,10 @@ attribute vec4 iA; attribute vec4 iB; varying vec2 vD; varying vec4 vL;
 void main(){ vD = position.xy * 2. * iA.w; vL = vec4(iA.y - uLampAt.w, iB.x, iA.w, 0.); gl_Position = vec4((iA.x + vD.x - uLampAt.x) / uLampAt.z, (iA.z + vD.y - uLampAt.y) / uLampAt.z, 0., 1.); }`
 // r: how strong; g, b: which way it comes from; a: how high it stands (all by strength, so that many add up)
 const POOL_FS = /* glsl */ `varying vec2 vD; varying vec4 vL;
-void main(){ float d = length(vD), e = d / vL.z; if (e >= 1.) discard; float f = 1. - e * e, w = vL.y * f * f / (1. + d * d * .16); gl_FragColor = vec4(w, -vD.x * w, -vD.y * w, vL.x * w); }`
+void main(){ float d = length(vD), e = d / vL.z; if (e >= 1.) discard; float f = 1. - e * e, w = vL.y * f * f / (1. + d * d * .16);
+  // (no float picture to draw into: a quarter of the strength, and the way and the height as shares of it between 0 and 1, sixteen metres either way)
+  if (uLampQ > .5) { w *= .25; gl_FragColor = vec4(w, w * (.5 - vD.x / 32.), w * (.5 - vD.y / 32.), w * clamp(.5 + vL.x / 32., 0., 1.)); return; }
+  gl_FragColor = vec4(w, -vD.x * w, -vD.y * w, vL.x * w); }`
 const FLAME_VS = /* glsl */ `
 attribute vec4 iA; attribute vec4 iB; varying vec2 vU; varying vec2 vS; varying float vK;
 void main(){
@@ -76,7 +79,8 @@ function boxes(list: [number, number, number, number, number, number, number, nu
 }
 
 export class Lamps {
-  private rt = new THREE.WebGLRenderTarget(SIZE, SIZE, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false })
+  private rt: THREE.WebGLRenderTarget; private able: boolean | null = null
+  private target(type: THREE.TextureDataType) { return new THREE.WebGLRenderTarget(SIZE, SIZE, { type, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }) }
   private pools: Many; private flames: Many; private torches: Many; private lanterns: Many
   private field = new THREE.Scene()
   private cam = new THREE.Camera()
@@ -91,7 +95,7 @@ export class Lamps {
     const stick = material(STICK_VS, STICK_FS, {}).main
     this.torches = new Many(boxes([[0, 0.17, 0, 0.055, 0.62, 0.055, 0.17, 0.095, 0.045], [0, 0.49, 0, 0.11, 0.15, 0.11, 0.05, 0.035, 0.026], [0, 0.42, 0, 0.125, 0.03, 0.125, 0.2, 0.17, 0.13]]), stick, MAX); scene.add(this.torches.mesh)
     this.lanterns = new Many(boxes([[0, -0.1, 0, 0.09, 0.11, 0.09, 1, 0.6, 0.2], [0, -0.03, 0, 0.13, 0.03, 0.13, 0.07, 0.06, 0.055], [0, -0.17, 0, 0.13, 0.03, 0.13, 0.07, 0.06, 0.055], [0.055, -0.1, 0.055, 0.018, 0.13, 0.018, 0.07, 0.06, 0.055], [-0.055, -0.1, 0.055, 0.018, 0.13, 0.018, 0.07, 0.06, 0.055], [0.055, -0.1, -0.055, 0.018, 0.13, 0.018, 0.07, 0.06, 0.055], [-0.055, -0.1, -0.055, 0.018, 0.13, 0.018, 0.07, 0.06, 0.055], [0, 0.01, 0, 0.02, 0.06, 0.02, 0.07, 0.06, 0.055]]), stick, MAX); scene.add(this.lanterns.mesh)
-    G.uLamps.value = this.rt.texture
+    this.rt = this.target(THREE.HalfFloatType); G.uLamps.value = this.rt.texture
   }
   private crowd: number[] = []
   private cells = new Map<number, number>()
@@ -133,6 +137,8 @@ export class Lamps {
     G.uLampK.value = want ? 1 : 0
     if (!want && !this.on) return
     this.on = want; void dark
+    // a machine that cannot draw into a float picture gets one of bytes, with the light packed into it (POOL_FS, and `lamps` in shade.ts)
+    if (this.able === null) { this.able = gl.extensions.has('EXT_color_buffer_float') || gl.extensions.has('EXT_color_buffer_half_float'); if (!this.able) { this.rt.dispose(); this.rt = this.target(THREE.UnsignedByteType); G.uLamps.value = this.rt.texture; G.uLampQ.value = 1 } }
     G.uLampAt.value.set(focus.x, focus.z, Math.min(400, Math.max(45, span * 1.5)), focus.y)
     gl.setRenderTarget(this.rt); gl.setClearColor(0, 0); gl.clear(true, false, false); if (want) gl.render(this.field, this.cam); gl.setRenderTarget(null)
   }

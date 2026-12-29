@@ -4,7 +4,7 @@
 import * as THREE from 'three'
 import type { Unit } from '../sim/world.ts'
 import type { Model } from './models.ts'
-import { CUT_T, Rig } from './figure.ts'
+import { CUT_T, Rig, paceOf, strideOf } from './figure.ts'
 import { AIM_DOWN, AIM_UP } from './rig.ts'
 
 /** four breaths: after so long a standing figure is where it began */
@@ -20,7 +20,7 @@ export function figureRows(name: string, model: Model, r: Pace, frames: number, 
   const rig = new Rig(name, model), W0 = model.bones!.length * 3, row = new Float32Array(W0 * 4)
   const u = { on: 0, r, vz: 0, jump: 0, perch: 0, dead: 0, kind: name === 'U_KingB' ? 'king' : 'swordsman', hand: undefined, ctrl: null, swing: -1, order: { t: 'idle' }, target: 0 } as unknown as Unit
   const builder = name === 'U_Builder', armed = model.bones!.some((b) => b.name === 'Sword' || b.name === 'Hammer')
-  const ss = Math.sqrt(r.walk / 4.2)
+  const pair = (strideOf(name) / 100) * paceOf(name, r.walk)     // (a pair of steps, m; a loop is two)
   /** a figure that has gone on like this for a while, then `frames` pictures of it `dt` apart */
   const take = (clip: string, dt: number, o: { v?: number; gait?: number; guard?: number; draw?: number; seated?: number; cut?: (i: number) => number; kind?: number; loop?: number; shot?: boolean; pitch?: number; bash?: number }, warm = 2) => {
     const f = rig.make(0), v = o.v ?? 0, draw = o.draw ?? 0, seated = o.seated ?? 0
@@ -37,7 +37,7 @@ export function figureRows(name: string, model: Model, r: Pace, frames: number, 
   }
   take('idle', IDLE_LOOP / frames, { loop: IDLE_LOOP })
   // (two pairs of steps a clip, so that the cloak's ripples come round with it)
-  const wl = (3 * r.scale * ss) / r.walk, rl = (3 * r.scale * ss * 1.35) / r.run
+  const wl = (2 * pair) / r.walk, rl = (2 * pair * 1.35) / r.run
   take('walk', wl / frames, { v: r.walk, gait: 1, loop: wl })
   take('run', rl / frames, { v: r.run, gait: 2, loop: rl })
   take('ride', IDLE_LOOP / frames, { loop: IDLE_LOOP, seated: 1 })
