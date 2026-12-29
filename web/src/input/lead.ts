@@ -289,12 +289,12 @@ export class Lead {
     this.ordered = us; for (const u of us) g.plans.planned.add(u.id)
     this.chain = add; if (!add) g.sel = []
   }
-  wheel(e: WheelEvent, pinch: boolean, fingers: boolean) {
-    const g = this.g, eye = g.eye, k = this.unit, now = performance.now(), W = this.notch, n = Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100)
+  wheel(e: WheelEvent, pinch: boolean, fingers: boolean, n: number) {
+    const g = this.g, eye = g.eye, k = this.unit, now = performance.now(), W = this.notch
     if (!k) return
     if (eye.card) { eye.show(null); return }
     if (fingers) { eye.hyaw -= e.deltaX * 0.12 * Math.PI / 180; if (!eye.first) eye.zoom((e.deltaY * 0.0018) / 0.032); return }
-    if (pinch) { if (!eye.first) eye.zoom((e.deltaY * 0.0041) / 0.032); return }
+    if (pinch) { if (!eye.first) eye.zoom(Math.min(2, Math.max(-2, (e.deltaY * 0.0041) / 0.032))); return }
     if (now - W.at > PAIR || W.n * n < 0) W.n = 0
     W.at = now
     // (the glass up, or a bow drawn, the view stays the one it is; behind an archer the camera still goes in and out)
@@ -303,11 +303,11 @@ export class Lead {
     if (eye.first) {
       // the Spy's lens is on the wheel at any time, Jonathan's while he draws
       if (drawing || k.kind === 'spy' && !(n > 0 && this.pull <= 0)) { if (k.kind !== 'king') this.pull = Math.min(1, Math.max(0, this.pull - 0.25 * n)); W.n = 0; return }
-      W.n = Math.max(0, W.n + n); if (W.n >= 2) { W.n = 0; this.eyes(false, true) }
+      W.n = Math.max(0, W.n + Math.min(1, n)); if (W.n >= 2) { W.n = 0; this.eyes(false, true) }
       return
     }
     if (drawing) { W.n = 0; eye.zoom(n); return }
-    if (n < 0 && eye.hz <= 0.001) { W.n += n; if (W.n <= -2) { W.n = 0; this.eyes(true) } return }
+    if (n < 0 && eye.hz <= 0.001) { W.n += Math.max(-1, n); if (W.n <= -2) { W.n = 0; this.eyes(true) } return }
     W.n = 0; eye.zoom(n)
   }
 

@@ -37,7 +37,8 @@ import { Signs, type Brush } from './signs.ts'
 import { towerSight } from './ui/towersight.ts'
 import { TempleHand } from './templehand.ts'
 import { Sites, type Placing } from './sites.ts'
-import { DT, World, type Event, type Building, type Unit } from './sim/world.ts'
+import { SCALE, notches } from './input/wheel.ts'
+import { DT, World, hopOf, type Event, type Building, type Unit } from './sim/world.ts'
 
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
 export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; music: number; musicSelect: boolean; song: number; edge: boolean; scale: number;
@@ -559,21 +560,18 @@ export class Game {
       if (this.paused) return
       // (with Shift a browser lays the wheel on its side: a notch is stood up again; two fingers' swipe turns the view, for their twist is
       // told by Safari alone)
-      const lie = (ev as unknown as { wheelDeltaX?: number }).wheelDeltaX ?? 0, notch = ev.shiftKey && !ev.deltaY && !!lie && lie % 120 === 0 && lie !== -3 * ev.deltaX
+      const lie = (ev as unknown as { wheelDeltaX?: number }).wheelDeltaX ?? 0, notch = ev.shiftKey && !ev.deltaY && !!lie && Math.round(lie * SCALE()) % 120 === 0 && lie !== -3 * ev.deltaX
       const e = notch ? { deltaX: 0, deltaY: ev.deltaX, deltaMode: ev.deltaMode, ctrlKey: ev.ctrlKey, clientX: ev.clientX, clientY: ev.clientY } as WheelEvent : ev
       if (ev.shiftKey && !ev.ctrlKey && !this.hero && !this.eye.card && !notch && (ev.deltaX || Math.abs(ev.deltaY) < 90 && (ev as unknown as { wheelDeltaY?: number }).wheelDeltaY === -3 * ev.deltaY)) { this.eye.turn(-(Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY) * 0.12 * Math.PI / 180); return }
       // (a trackpad: two fingers spread or slide; a wheel: notches)
-      const pinch = e.ctrlKey, own = (e as unknown as { wheelDeltaY?: number }).wheelDeltaY, now = performance.now()
-      if (!pinch && (e.deltaX || (e.deltaMode === 0 && own === -3 * e.deltaY && Math.abs(e.deltaY) < 90))) this.fingersAt = now
+      const pinch = e.ctrlKey, now = performance.now(), count = notch ? -lie * SCALE() / 120 : notches(ev, SCALE())
+      if (!pinch && count === null) this.fingersAt = now
       const fingers = !pinch && now - this.fingersAt < 400
-      if (this.hero) { this.led.wheel(e, pinch, fingers); return }
+      if (this.hero) { this.led.wheel(e, pinch, fingers, count ?? 0); return }
       if (this.eye.card) { this.eye.show(null); return }
       if (fingers) { const k = this.eye.perPixel * 1.5; this.eye.pan(e.deltaX * k, -e.deltaY * k); return }
-      const n = pinch ? (e.deltaY * 0.0041) / 0.02528 : Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100), was = this.ground(e.clientX, e.clientY), d0 = this.eye.aimed
-      this.eye.zoom(n)
       // (the ground under the pointer stays there as one comes nearer)
-      const f = this.eye.aimed / d0
-      if (f < 0.999 && was) { const t = this.eye.target, dx = (was.x - t.x) * (1 - f), dy = (was.y - t.y) * (1 - f), l = Math.hypot(dx, dy), k = Math.min(1, (d0 * 0.12) / Math.max(l, 1e-6)); this.eye.go(t.x + dx * k, t.y + dy * k) }
+      this.eye.zoomAt(pinch ? Math.min(2, Math.max(-2, (e.deltaY * 0.0041) / 0.02528)) : count ?? 0, this.ground(e.clientX, e.clientY))
     }, { passive: false })
     // (Safari tells of two fingers' twist and spread itself, where others send a wheel: the twist turns the view in both modes, the
     // ground following the fingers; the spread zooms as a pinch does. VLKing.cpp: Turn += Twist, Step -= Pinch * 0.41)
@@ -584,7 +582,7 @@ export class Game {
       if (this.paused) return
       const r = e.rotation ?? 0, k = Math.max(0.01, e.scale ?? 1), dy = -Math.log(k / spread) * 100
       this.eye.turn(((r - twist) * Math.PI) / 180); twist = r; spread = k
-      if (this.hero) this.led.wheel({ deltaX: 0, deltaY: dy } as WheelEvent, true, false); else if (!this.eye.card) this.eye.zoom((dy * 0.0041) / 0.02528)
+      if (this.hero) this.led.wheel({ deltaX: 0, deltaY: dy } as WheelEvent, true, false, 0); else if (!this.eye.card) this.eye.zoom((dy * 0.0041) / 0.02528)
     }, { passive: false })
     on(window, 'keydown', (e: KeyboardEvent) => this.key(e))
     on(window, 'keyup', (e: KeyboardEvent) => { this.keys.delete(e.code); this.led.up(e.code); const t = this.downAt.get(e.code); this.downAt.delete(e.code); if (t !== undefined && performance.now() - t < 200 && !this.hero && !this.paused) this.tapped(e.code) })
@@ -821,7 +819,7 @@ export class Game {
     const e = this.sound.ear; e.x = this.eye.focus.x; e.y = -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw; e.pull = this.hero ? 0 : Math.max(0, this.eye.dist - 62)
     if (this.view.frames % 6 === 0 && this.mouse.in && !this.hero && !this.box) { this.hover = this.under(this.mouse.x, this.mouse.y); this.hoverPost = this.post; this.hoverPort = this.hover ? null : this.portUnder(this.mouse.x, this.mouse.y); this.hoverMine = this.hover || this.hoverPort ? -1 : this.mineUnder(this.mouse.x, this.mouse.y) }
     if (this.hero) this.hover = this.hoverPort = null
-    this.ground3d(dt)
+    this.ground3d(dt, k)
     this.view.draw(w, this.eye, k, this.paused ? 0 : dt, this.placing?.on ? { b: this.placing, ok: !this.placing.why, plan: this.sites.planning(this.placing) } : null)
     this.view.steps.play(w, this.sound, this.view.fx, king?.id ?? 0, this.eye.focus.x, -this.eye.focus.z, this.eye.span)
     this.paint(k, dt)
@@ -841,11 +839,11 @@ export class Game {
     if (u.fly) return { ...at, arm: 8.5 + 4 * B.spread(u.id), free: true, eyes: 1.69, ahead: this.first ? 0.54 : 0, nod: -0.115 * B.pressed(u.id) }
     if (u.r.siege) return { ...at, arm: 9.5, up: 1.2 }
     // (in the Temple the camera keeps close to him, and stops at the masonry)
-    if (!u.on && !u.rider) { const t = w.temples.at(u.x, u.y); if (t && Math.abs(t.x) < 10.8 && t.z > -13.5 && t.z < 10.9 && at.z - t.b.z < 11.2) { this.hallcam.b = t.b; this.hallcam.shut = w.temples.shut(t.b); return { ...at, jump: u.jump, most: 2.7, hold: this.hallcam.keep } } }
-    if (!u.on) return { ...at, jump: u.jump + (u.rider ? this.view.ships.lift(w, u) : 0) }
+    if (!u.on && !u.rider) { const t = w.temples.at(u.x, u.y); if (t && Math.abs(t.x) < 10.8 && t.z > -13.5 && t.z < 10.9 && at.z - t.b.z < 11.2) { this.hallcam.b = t.b; this.hallcam.shut = w.temples.shut(t.b); return { ...at, jump: hopOf(u, k), most: 2.7, hold: this.hallcam.keep } } }
+    if (!u.on) return { ...at, jump: hopOf(u, k) + (u.rider ? this.view.ships.lift(w, u) : 0) }
     const s = B.seat(u.on), m = w.unit(u.on), lion = m?.kind === 'lion', c = Math.cos(u.yaw), n = Math.sin(u.yaw)
     if (s) { at.x += s.x * c + s.y * n; at.y += s.x * n - s.y * c }
-    return { ...at, jump: u.jump, up: (s?.z ?? 1.2) - HIP * (u.r.hero ? 1.12 : 1), arm: lion ? 8.5 + 4 * B.spread(u.on) : 6.5, free: true, nod: lion ? -0.115 * B.pressed(u.on) : 0 }
+    return { ...at, jump: hopOf(u, k), up: (s?.z ?? 1.2) - HIP * (u.r.hero ? 1.12 : 1), arm: lion ? 8.5 + 4 * B.spread(u.on) : 6.5, free: true, nod: lion ? -0.115 * B.pressed(u.on) : 0 }
   }
   private steer(dt: number) {
     const q = this.keys, m = this.mouse, W = innerWidth, H = innerHeight, v = (this.eye.dist * 0.75 + 10) * dt * (q.has('ShiftLeft') || this.pad.rt ? 1.8 : 1)
@@ -944,31 +942,33 @@ export class Game {
     if (Math.random() < 0.05 * day && this.world.over < 0) this.sound.play('birds', 0.04, 1, Math.random() * 1.6 - 0.8, true)
   }
 
-  private ground3d(dt: number) {
+  private ground3d(dt: number, k: number) {
     const M = this.marks, w = this.world
     M.clear()
+    // (one who moves has his ring under him as he is drawn, between two steps)
+    const ring = (u: Unit, r: number, c: [number, number, number], ...more: number[]) => M.ring(u.px + (u.x - u.px) * k, u.py + (u.y - u.py) * k, u.pz + (u.z - u.pz) * k, r, c, ...more)
     // the ground under a building to be: every plate that will not do is red; two rows round it fainter
     if (this.placing?.on) for (const q of this.placing.plates) M.plate(q.x, q.y, q.z + 0.03, 1, q.foot ? (q.ok ? [0.35, 1, 0.45] : [1, 0.25, 0.18]) : q.ok ? [0.95, 0.97, 0.9] : [1, 0.25, 0.18], q.foot ? (q.ok ? (this.placing.why ? 0.24 : 0.32) : 0.62) : q.ok ? 0.13 : 0.32)
     if (this.sites.pointed) { const p = this.sites.pointed; M.ring(p.k.x, p.k.y, p.z + 0.05, p.r, [1, 0.8, 0.3], 0.9, 0, 0.16) }
-    for (const u of this.sel) M.ring(u.x, u.y, u.z + u.jump * 0, (u.on ? MOUNT.radius * 1.5 : u.r.r) * 1.55, u.platoon ? hex(GROUPS[u.platoon]) : [0.5, 0.95, 0.42])
-    if (this.hover && 'r' in this.hover && !this.sel.includes(this.hover) && !this.hover.dead) M.ring(this.hover.x, this.hover.y, this.hover.z, this.hover.r.r * 1.6, this.hover.team !== this.team ? [1, 0.35, 0.25] : [0.95, 0.92, 0.8], 0.6)
+    for (const u of this.sel) ring(u, (u.on ? MOUNT.radius * 1.5 : u.r.r) * 1.55, u.platoon ? hex(GROUPS[u.platoon]) : [0.5, 0.95, 0.42])
+    if (this.hover && 'r' in this.hover && !this.sel.includes(this.hover) && !this.hover.dead) ring(this.hover, this.hover.r.r * 1.6, this.hover.team !== this.team ? [1, 0.35, 0.25] : [0.95, 0.92, 0.8], 0.6)
     if (this.hoverPost >= 0 && this.hover && 'level' in this.hover && this.hoverPost < this.hover.guards.length) { const b = this.hover, p = w.guardAt(b, this.hoverPost); M.ring(p.x, p.y, b.z + LOOKOUT, 0.75, b.team !== this.team ? [1, 0.35, 0.25] : [0.95, 0.92, 0.8], 0.6) }
-    for (const u of this.sel) { const t = u.order.t === 'attack' ? w.unit(u.order.id) : null; if (t && w.sees(this.team, t)) M.ring(t.x, t.y, t.z, t.r.r * 1.7, [1, 0.3, 0.2], 0.8, 1) }
+    for (const u of this.sel) { const t = u.order.t === 'attack' ? w.unit(u.order.id) : null; if (t && w.sees(this.team, t)) ring(t, t.r.r * 1.7, [1, 0.3, 0.2], 0.8, 1) }
     // whom they guard, whom they follow (the ground they shoot at: Plans.aims)
     const wards = new Set<number>()
     for (const u of this.sel) {
       const g = w.command.guarding(u) || w.command.following(u)
-      if (g && !wards.has(g)) { wards.add(g); const b = w.building(g), v = w.unit(g); if (b) M.ring(b.cx, b.cy, b.z, Math.max(BUILDINGS[b.kind].w[1], BUILDINGS[b.kind].d[1]) * 1.25, [0.45, 0.7, 1], 0.55, 1, 0.018); else if (v) M.ring(v.x, v.y, v.z, v.r.r * 2.2, [0.45, 0.7, 1], 0.7, 1) }
+      if (g && !wards.has(g)) { wards.add(g); const b = w.building(g), v = w.unit(g); if (b) M.ring(b.cx, b.cy, b.z, Math.max(BUILDINGS[b.kind].w[1], BUILDINGS[b.kind].d[1]) * 1.25, [0.45, 0.7, 1], 0.55, 1, 0.018); else if (v) ring(v, v.r.r * 2.2, [0.45, 0.7, 1], 0.7, 1) }
     }
-    if (this.marked) { const u = this.marked, p = 0.5 + 0.5 * Math.sin(performance.now() * 0.007); if (u.dead || this.hero) this.marked = null; else { M.ring(u.x, u.y, u.z, 0.7 + 0.14 * p, [1, 0.85, 0.4], 0.95, 0, 0.16); M.ring(u.x, u.y, u.z, 1.1 + 0.2 * p, [1, 0.85, 0.4], 0.7, 0, 0.1) } }
-    if (this.foe) M.ring(this.foe.x, this.foe.y, this.foe.z, this.foe.r.r * 1.6, [1, 0.35, 0.25], 0.95)
-    if (this.hero) { const k = this.lead, m = k && this.mountNear(k); if (m) M.ring(m.x, m.y, m.z, MOUNT.radius * 2.2, [0.95, 0.8, 0.35], 0.8, 1) }
+    if (this.marked) { const u = this.marked, p = 0.5 + 0.5 * Math.sin(performance.now() * 0.007); if (u.dead || this.hero) this.marked = null; else { ring(u, 0.7 + 0.14 * p, [1, 0.85, 0.4], 0.95, 0, 0.16); ring(u, 1.1 + 0.2 * p, [1, 0.85, 0.4], 0.7, 0, 0.1) } }
+    if (this.foe) ring(this.foe, this.foe.r.r * 1.6, [1, 0.35, 0.25], 0.95)
+    if (this.hero) { const k = this.lead, m = k && this.mountNear(k); if (m) ring(m, MOUNT.radius * 2.2, [0.95, 0.8, 0.35], 0.8, 1) }
     // where each will stand, while a facing is drawn with the right button
     if (this.drag && this.sel.length && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 26) { const g = this.ground(this.mouse.x, this.mouse.y); if (g) for (const s of w.spots(this.sel, this.drag.gx, this.drag.gy, Math.atan2(g.y - this.drag.gy, g.x - this.drag.gx), this.shape())) M.ring(s.x, s.y, w.map.stand(s.x, s.y), s.u.r.r * 1.3, [0.6, 1, 0.6], 0.8, 0, 0.3) }
     for (let i = this.pings.length - 1; i >= 0; i--) { const p = this.pings[i]; p.t += dt / 0.7; if (p.t >= 1) { this.pings.splice(i, 1); continue } const z = w.map.stand(p.x, p.y); M.ring(p.x, p.y, z, 1.5 - 1.15 * Math.sqrt(p.t), p.c, 1 - 0.6 * p.t, 0, 0.14); M.ring(p.x, p.y, z, 0.22, p.c, 1 - 0.6 * p.t, 0, 0.5) }
     w.map.meta.mines.forEach((m, i) => { if (w.buildings.some((b) => b.mine === i)) return; const f = w.mineFront(m); if (w.explored[this.team][w.seeCell(f.x, f.y)] && (this.mineAt === i || this.hoverMine === i || this.sel.some((u) => u.kind === 'builder'))) M.ring(f.x, f.y, w.map.stand(f.x, f.y), 3.4, [1, 0.8, 0.3], this.mineAt === i ? 1 : 0.6, 1, 0.09) })
     // ships: a ring on the water round each chosen hull, the foe's red
-    for (const s of w.ships) { if (s.dead) continue; const own = s.team === this.team, on = this.ships.includes(s); if (on || this.hover === s) M.ring(s.x, s.y, 0.15, s.plan.stemX + 1.5, own ? (this.fleets.get(s.id) && on ? hex(GROUPS[this.fleets.get(s.id)!]) : [0.5, 0.95, 0.42]) : [1, 0.35, 0.25], on ? 0.55 : 0.35, 0, 0.018); if (on && s.mark) { const t = w.mark(s.mark); if (t) { const p = 'level' in t ? { x: t.cx, y: t.cy, z: t.z, r: 5 } : 'plan' in t ? { x: t.x, y: t.y, z: 0.15, r: 9 } : { x: t.x, y: t.y, z: t.z, r: 1.2 }; M.ring(p.x, p.y, p.z, p.r, [1, 0.3, 0.2], 0.8, 1, 0.09) } } }
+    for (const s of w.ships) { if (s.dead) continue; const own = s.team === this.team, on = this.ships.includes(s); if (on || this.hover === s) M.ring(s.px + (s.x - s.px) * k, s.py + (s.y - s.py) * k, 0.15, s.plan.stemX + 1.5, own ? (this.fleets.get(s.id) && on ? hex(GROUPS[this.fleets.get(s.id)!]) : [0.5, 0.95, 0.42]) : [1, 0.35, 0.25], on ? 0.55 : 0.35, 0, 0.018); if (on && s.mark) { const t = w.mark(s.mark); if (t) { const p = 'level' in t ? { x: t.cx, y: t.cy, z: t.z, r: 5 } : 'plan' in t ? { x: t.x, y: t.y, z: 0.15, r: 9 } : { x: t.x, y: t.y, z: t.z, r: 1.2 }; M.ring(p.x, p.y, p.z, p.r, [1, 0.3, 0.2], 0.8, 1, 0.09) } } }
     // the gangplanks' feet, while troops are chosen: that is where they go aboard
     if (this.sel.length) for (const s of w.ships) if (s.landed && (s.team === this.team || this.hover === s)) for (const p of s.planks) M.ring(p.x, p.y, p.z, 1.2, s.team === this.team ? [0.55, 0.8, 1] : [1, 0.35, 0.25], this.hover === s ? 0.95 : 0.45, 1, 0.16)
     for (const h of w.fleet.harbours) if (!h.hut && (h === this.port || h === this.hoverPort)) M.ring(h.x, h.y, w.map.stand(h.x, h.y), 5.5, h.team === this.team ? [1, 0.8, 0.3] : [1, 0.35, 0.25], h === this.port ? 0.95 : 0.55, 1, 0.07)
@@ -1016,7 +1016,7 @@ export class Game {
     // health
     const big = this.eye.span
     this.plans.heads(g, P, k)
-    for (const u of w.units) if (u.kind === 'king' && !u.dead && big > 70 && !(u.team === this.team && this.plans.tagged(u)) && (u.team === this.team || w.sees(this.team, u))) { const p = P(u.x, u.y, u.z + u.jump + (u.on ? 4.3 : 3)); if (p.z < 1) { g.fillStyle = u.team !== this.team ? '#e4553c' : '#f0b440'; g.beginPath(); g.moveTo(p.x - 8, p.y - 4); g.lineTo(p.x - 8, p.y - 12); g.lineTo(p.x - 4, p.y - 8); g.lineTo(p.x, p.y - 14); g.lineTo(p.x + 4, p.y - 8); g.lineTo(p.x + 8, p.y - 12); g.lineTo(p.x + 8, p.y - 4); g.fill(); g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.stroke() } }
+    for (const u of w.units) if (u.kind === 'king' && !u.dead && big > 70 && !(u.team === this.team && this.plans.tagged(u)) && (u.team === this.team || w.sees(this.team, u))) { const p = P(u.px + (u.x - u.px) * k, u.py + (u.y - u.py) * k, u.pz + (u.z - u.pz) * k + hopOf(u, k) + (u.on ? 4.3 : 3)); if (p.z < 1) { g.fillStyle = u.team !== this.team ? '#e4553c' : '#f0b440'; g.beginPath(); g.moveTo(p.x - 8, p.y - 4); g.lineTo(p.x - 8, p.y - 12); g.lineTo(p.x - 4, p.y - 8); g.lineTo(p.x, p.y - 14); g.lineTo(p.x + 4, p.y - 8); g.lineTo(p.x + 8, p.y - 12); g.lineTo(p.x + 8, p.y - 4); g.fill(); g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.stroke() } }
     g.textAlign = 'center'; g.font = '700 12px Roboto'
     for (const b of houses(w)) {
       // (a foe's as it is remembered has nothing at work and was struck at no time)
@@ -1032,7 +1032,7 @@ export class Game {
       if (b === this.hover && this.hoverPost >= 0 && this.hoverPost < b.guards.length) { const q = w.guardAt(b, this.hoverPost), a = P(q.x, q.y, b.z + LOOKOUT + 2.3); if (a.z < 1) healthBar(g, a.x, a.y, 44, 5, b.guards[this.hoverPost].hp / GUARD.hp, !own) }
     }
     if (big < 330) this.signs.paint(B)
-    if (this.marked && !this.marked.dead) this.signs.mark(B, this.marked)
+    if (this.marked && !this.marked.dead) this.signs.mark(B, this.marked, k)
     // ships: the hull, who is aboard, the course
     for (const s of w.ships) {
       const own = s.team === this.team, on = this.ships.includes(s)

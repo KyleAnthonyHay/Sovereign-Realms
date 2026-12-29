@@ -40,8 +40,10 @@ export interface Field { key: string; goals: number[]; dist: Uint16Array | null;
 
 /** seconds a player's archer takes to reach for an arrow, nock it and draw */
 export const drawOf = (k: UnitKind) => (k === 'longbowman' ? 1.14 : k === 'jonathan' ? 0.94 : 0.86)
+/** how high he is over the ground in his jump, a share `k` of the way from the last step to this one (a battle kept before `pj` was: as it stands) */
+export const hopOf = (u: Unit, k: number) => (u.pj ?? u.jump) + (u.jump - (u.pj ?? u.jump)) * k
 export interface Unit {
-  id: number; team: number; kind: UnitKind; r: Troop; x: number; y: number; z: number; px: number; py: number; pz: number; yaw: number; pyaw: number
+  id: number; team: number; kind: UnitKind; r: Troop; x: number; y: number; z: number; px: number; py: number; pz: number; pj: number; yaw: number; pyaw: number
   vx: number; vy: number; hp: number; dead: number; order: Order; queue: Order[]; stance: Stance; target: number; homeX: number; homeY: number
   cool: number; swing: number; struck: boolean; aimYaw: number; look: number; stuck: number; hurtAt: number; seenAt: number; working: boolean; running: boolean
   wx: number; wy: number; wayAt: number; platoon: number; ctrl: { x: number; y: number; run: boolean; hit: boolean; alt: boolean; yaw: number; far: number; k: number; look?: boolean; eyes?: boolean; aim?: [number, number, number] | null } | null; jump: number; vz: number; attackers: number
@@ -922,7 +924,7 @@ export class World {
     if (!n.free(n.cell(x, y))) { const k = n.near(x, y, this.lands[team] || this.region || 0); if (k >= 0) { x = n.cx(k); y = n.cy(k) } }
     const r = TROOPS[kind], z = this.floor(x, y)
     const u: Unit = {
-      id: this.uid++, team, kind, r, x, y, z, px: x, py: y, pz: z, yaw: 0, pyaw: 0, vx: 0, vy: 0, hp: r.hp, dead: 0, order: { t: 'idle' }, queue: [], stance: kind === 'builder' || kind === 'spy' ? 'hold' : 'aggressive', target: 0,
+      id: this.uid++, team, kind, r, x, y, z, px: x, py: y, pz: z, pj: 0, yaw: 0, pyaw: 0, vx: 0, vy: 0, hp: r.hp, dead: 0, order: { t: 'idle' }, queue: [], stance: kind === 'builder' || kind === 'spy' ? 'hold' : 'aggressive', target: 0,
       homeX: x, homeY: y, cool: 0, swing: -1, struck: false, aimYaw: 0, look: Math.floor(this.rnd() * 8), stuck: 0, hurtAt: -99, seenAt: -99, working: false, running: false, wx: x, wy: y, wayAt: -99, platoon: 0, ctrl: null, jump: 0, vz: 0, attackers: 0, rider: null, pushed: 0, on: 0, under: 0, fly: null, praying: false, pace: 0, aimAt: null, letGo: -99, bow: 0, was: 0, perch: 0, way: 0, aside: null, face: null, hurtBy: 0, aimFar: 0, barred: false,
       struckBy: 0, struckAt: -99, shotBy: 0, shotAt: -99, turnX: x, turnY: y, self: false, helping: false, back: false, foughtAt: -99, homeAt: -99, nearest: 0, skip: 0, skipAt: -99, moveTarget: 0, closing: false,
       place: -1, placeOf: 0, placeAt: -99, tries: 0, tryAt: -99, tryX: x, tryY: y, blind: [], walks: 0, lookAt: -99, spot: null, ride: null, mob: false, jabAt: -99, trail: [], heldX: x, heldY: y, heldAt: this.time, held: 0, sets: 0, setX: x, setY: y, setAt: -99, safeX: x, safeY: y, safeAt: this.time,
@@ -1269,7 +1271,7 @@ export class World {
     const n = this.nav, k = n.cell(u.x, u.y), g = n.region[k], off = this.time - u.safeAt
     if (g && this.joined(g, this.landAt(g))) { u.safeX = u.x; u.safeY = u.y; u.safeAt = this.time } else if (off > (u.ctrl ? (g && !this.drops.fine(g) ? 6 : 1e9) : 20) || (off > 0.7 && !n.free(k) && this.deep(u.x, u.y) > 1.2)) this.put(u, u.safeX, u.safeY)
   }
-  private put(u: Unit, x: number, y: number) { u.x = u.px = u.heldX = x; u.y = u.py = u.heldY = y; u.z = u.pz = this.map.stand(x, y); u.vx = u.vy = u.jump = u.vz = 0; u.over = undefined; u.safeAt = this.time }
+  private put(u: Unit, x: number, y: number) { u.x = u.px = u.heldX = x; u.y = u.py = u.heldY = y; u.z = u.pz = this.map.stand(x, y); u.vx = u.vy = u.jump = u.pj = u.vz = 0; u.over = undefined; u.safeAt = this.time }
 
   /** the next corner of the march he is on */
   private way(u: Unit, o: { way?: [number, number][]; x: number; y: number }): [number, number] | null {
@@ -1442,9 +1444,11 @@ export class World {
     if (want && got < want * DT * 0.3) u.stuck++; else u.stuck = Math.max(0, u.stuck - 2)
     if (u.stuck > 0 && u.stuck % 20 === 0) u.wayAt = -99
     if (u.ctrl && this.mounts.flying(u)) return
-    const z = this.floor(u.x, u.y)
+    const z = this.floor(u.x, u.y), from = u.z
     u.z += (z - u.z) * Math.min(1, DT * 12)
     if (Math.abs(z - u.z) > 1.5) u.z = z
+    // (in the air he keeps his own way: the ground's bumps under him are not his)
+    if (u.jump > 0) { u.jump -= u.z - from; if (u.jump <= 0) { u.jump = 0; u.vz = Math.max(0, u.vz) } }
   }
   /** the water's depth over the ground */
   private deep(x: number, y: number) { const w = this.map.water(x, y); return w > -50 && this.map.deck(x, y) === null ? w - this.map.ground(x, y) : 0 }
@@ -1452,7 +1456,7 @@ export class World {
   private leap(u: Unit, l: number, X: number, Y: number) {
     const z = this.map.stand(X, Y), rise = z - u.z
     if (l > 0 && u.jump < rise - 0.08) { if (!u.ctrl && u.jump <= 0 && u.vz <= 0) u.vz = LEAP; return false }
-    u.jump = Math.max(0, u.jump - rise); u.z = z; u.pz += rise
+    u.jump = Math.max(0, u.jump - rise); u.z = z; u.pz += rise; u.pj -= rise
     return true
   }
   private shift(u: Unit, dx: number, dy: number, leap = false) {
@@ -1474,7 +1478,7 @@ export class World {
     this.rehash()
     this.stepBuildings(); if (this.falls.length) this.stepFalls()
     this.command.tick(DT); this.platoons.tick(); this.fight.tick(); this.clearWays()
-    for (const u of this.units) { u.px = u.x; u.py = u.y; u.pz = u.z; u.pyaw = u.yaw; if (u.rider || u.under) continue; if (!u.dead) this.stepUnit(u) }
+    for (const u of this.units) { u.px = u.x; u.py = u.y; u.pz = u.z; u.pj = u.jump; u.pyaw = u.yaw; if (u.rider || u.under) continue; if (!u.dead) this.stepUnit(u) }
     this.temples.tick()
     this.mounts.tick()
     this.fleet.tick()

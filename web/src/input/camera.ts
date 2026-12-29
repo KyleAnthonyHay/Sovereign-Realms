@@ -1,6 +1,7 @@
 // The ways of looking: the overview from above, behind the hero, through his eyes, and the map's postcard.
 import * as THREE from 'three'
 import type { GameMap } from '../core/map.ts'
+import { Spring } from './wheel.ts'
 
 /** metres from his feet to his eyes */
 const EYES = 1.67
@@ -14,6 +15,8 @@ export interface Who { x: number; y: number; z: number; jump?: number; up?: numb
 export type Angle = 0 | 1 | 2
 export const ANGLES = ['Classic (steep)', 'Low', 'Battlefield (shallow)'] as const
 const OVER = [[26, 65], [16, 43], [5, 30.5]], HERO = [[20, 59], [11, 36], [2.5, 17]]
+/** how fast the zoom's spring draws */
+const ZOOM = 14
 const NEAR = 24, FAR = 680, ARM_NEAR = 6.5, ARM_FAR = 219
 /** how wide the lenses are, across (degrees): from above, behind the hero */
 const OVER_LENS = 30, HERO_LENS = 40
@@ -29,6 +32,8 @@ export class Eye {
   z = 0.18; private tz = 0.18; hz = 0.19
   angle: Angle = 2
   private tx = 0; private ty = 0; private tyaw = 0
+  /** the zoom runs on springs; `lx`, `ly`: what the view still has to go sideways to keep the ground under the pointer, in step with it */
+  private zs = new Spring(); private xs = new Spring(); private ys = new Spring(); private lx = 0; private ly = 0; private bs = new Spring(); private ds = new Spring()
   private share = 1; private gz = 0; private rise = 0; private riseV = 0; private soft = NaN
   private aspect = 16 / 9; private whole = 0; private wholeKey = ''
   /** behind him: where he looks; `hlook` the mouse's share of the pitch (degrees, up is more) */
@@ -79,8 +84,16 @@ export class Eye {
   private get fit() { return Math.max(1, this.aspect) === this.aspect ? 1 : this.aspect }
   private across(deg: number) { return 2 * Math.atan(Math.tan(deg * D / 2) / Math.max(1, this.aspect)) / D }
 
-  go(x: number, y: number, now = false, dist?: number) { this.tx = x; this.ty = y; if (dist) this.tz = this.back(dist); if (now) { this.x = x; this.y = y; this.z = this.tz; this.gz = this.map.stand(x, y); this.rise = this.riseV = 0; this.soft = NaN } this.clampT() }
+  go(x: number, y: number, now = false, dist?: number) { this.tx = x; this.ty = y; if (dist) this.tz = this.back(dist); if (now) { this.x = x; this.y = y; this.z = this.tz; this.halt(); this.gz = this.map.stand(x, y); this.rise = this.riseV = 0; this.soft = NaN } this.clampT() }
   pan(dx: number, dy: number) { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.tx += dx * c - dy * s; this.ty += dx * s + dy * c; this.clampT() }
+  private halt() { this.lx = this.ly = this.zs.v = this.xs.v = this.ys.v = 0 }
+  /** the wheel over a point of the ground, which stays where it is on the screen as one comes nearer */
+  zoomAt(n: number, at: { x: number; y: number } | null) {
+    const d = this.aimed; this.zoom(n)
+    const f = this.aimed / d; if (f > 0.999 || !at) return
+    const x = this.tx, y = this.ty, dx = (at.x - x) * (1 - f), dy = (at.y - y) * (1 - f), k = Math.min(1, (d * 0.12 * Math.max(1, Math.abs(n))) / Math.max(Math.hypot(dx, dy), 1e-6))
+    this.tx += dx * k; this.ty += dy * k; this.clampT(); this.lx -= this.tx - x; this.ly -= this.ty - y
+  }
   /** the wheel, in notches (out is more) */
   zoom(n: number) { if (this.hero) this.hz = clamp(this.hz + n * 0.032, 0, 1); else this.tz = clamp(this.tz + n * 0.02528, 0, 1) }
   /** how fast the keys move the view, metres a second */
@@ -114,7 +127,7 @@ export class Eye {
     if (this.hero) out.set(who!.x, who!.z + (who!.jump ?? 0) + 1.1, -who!.y, clamp(0.12 * this.hd, 1.3, 9)); else out.set(this.focus.x, this.gz + 1, this.focus.z, clamp(0.14 * this.dist, 2.5, 25) * this.share)
   }
   private glide(s: number) { this.blend = 0; this.span01 = s; this.was.copy(this.cam.position); this.wasQ.copy(this.cam.quaternion); this.wasF = this.cam.fov }
-  enter(on: boolean, yaw?: number) { if (this.hero === on) return; this.hero = on; this.glide(0.55); if (on) { if (yaw !== undefined) this.hyaw = yaw; this.hlook = 0; this.trail.x = NaN; this.soft = NaN } else { this.first = false; this.wide = 0 } this.near() }
+  enter(on: boolean, yaw?: number) { if (this.hero === on) return; this.hero = on; this.halt(); this.glide(0.55); if (on) { if (yaw !== undefined) this.hyaw = yaw; this.hlook = 0; this.trail.x = NaN; this.soft = NaN } else { this.first = false; this.wide = 0 } this.near() }
   /** into his eyes, or back behind him */
   through(on: boolean) { if (this.first === on) return; this.first = on; this.glide(0.25); if (on) this.hpitch = 0.07; else this.trail.x = NaN; this.stepZ = 0; this.lastZ = NaN; this.near() }
   /** there at once, not gliding */
@@ -157,8 +170,8 @@ export class Eye {
     if (this.card) {
       p.copy(this.card.at); m.lookAt(p, this.card.to, upw); q.setFromRotationMatrix(m); this.focus.copy(this.card.to)
     } else if (this.hero && who && this.first) {
-      // a step of the ground is ridden over, not jolted at
-      const dz = who.z - this.lastZ; this.lastZ = who.z
+      // a step of the ground is ridden over, not jolted at (in a jump his height is his own, whatever passes under him)
+      const dz = Math.abs(who.jump ?? 0) > 1e-4 ? 0 : who.z - this.lastZ; this.lastZ = who.z
       this.stepZ = Math.abs(dz) <= 0.65 && !who.free ? Math.min(0.7, Math.max(-0.7, this.stepZ - dz)) * Math.exp(-dt * 11) : 0
       const cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), low = this.hpitch + (who.nod ?? 0), cp = Math.cos(low), sp = Math.sin(low)
       p.copy(this.eyes); p.y += this.stepZ
@@ -166,7 +179,7 @@ export class Eye {
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else if (this.hero && who) {
       const H = HERO[this.angle], base = mix(H[0], H[1], this.hz), arm = Math.min(who.most ?? 1e9, Math.max(who.arm ?? 0, mix(ARM_NEAR, ARM_FAR, this.hz * this.hz))), fresh = Number.isNaN(this.trail.x)
-      this.base = fresh ? base : this.base + (base - this.base) * ease(6); this.hd = fresh ? arm : this.hd + (arm - this.hd) * ease(6)
+      if (fresh) { this.base = base; this.hd = arm; this.bs.v = this.ds.v = 0 } else { this.base = this.bs.step(this.base, base, 12, dt); this.hd = this.ds.step(this.hd, arm, 12, dt) }
       const down = clamp(this.base - this.hlook, -8, 80) * D + (who.nod ?? 0), cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), cp = Math.cos(down), sp = Math.sin(down)
       // the point it hangs from trails him a little (tighter behind a mount); the spyglass looks on ahead
       const g = 26 * smooth(0, 1, this.glass), T = this.trail, l = fresh ? 1 : ease(who.free ? 22 : 7), px = who.x, py = who.y, pz = who.z + (who.jump ?? 0) + up + PIVOT
@@ -182,7 +195,9 @@ export class Eye {
       m.lookAt(p, aim, upw); q.setFromRotationMatrix(m)
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else {
-      this.x += (this.tx - this.x) * ease(13); this.y += (this.ty - this.y) * ease(13); this.z += (this.tz - this.z) * ease(9); this.yaw += (this.tyaw - this.yaw) * ease(9)
+      // (the way to the pointer goes on the zoom's own spring; every other way goes as it always did)
+      const ox = this.x - this.lx, oy = this.y - this.ly; this.lx = this.xs.step(this.lx, 0, ZOOM, dt); this.ly = this.ys.step(this.ly, 0, ZOOM, dt)
+      this.x = ox + (this.tx - ox) * ease(13) + this.lx; this.y = oy + (this.ty - oy) * ease(13) + this.ly; this.z = clamp(this.zs.step(this.z, this.tz, ZOOM, dt), 0, 1); this.yaw += (this.tyaw - this.yaw) * ease(9)
       // far out the focus goes to the middle of the map
       const e = this.wholeMap() > FAR ? smooth(0.75, 1, this.z) : 0, X = this.x * (1 - e), Y = this.y * (1 - e), dist = this.dist
       const g = Math.max(0, this.map.stand(X, Y)); this.gz += (g - this.gz) * ease(mix(6, 2.5, this.z))

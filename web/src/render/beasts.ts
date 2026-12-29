@@ -3,7 +3,7 @@
 // in a frame with x to the left, y up and z ahead.
 import * as THREE from 'three'
 import { ME } from '../core/me.ts'
-import type { Unit, World } from '../sim/world.ts'
+import { hopOf, type Unit, type World } from '../sim/world.ts'
 import { MOUNT } from '../sim/mounts.ts'
 import type { Fx } from './fx.ts'
 import { Batch, type Models } from './models.ts'
@@ -103,7 +103,7 @@ export class Beasts {
       if (u.dead && u.team !== ME.team && !world.spots1(ME.team, u.x, u.y)) continue
       const age = u.dead ? now - u.dead : 0
       if (age > 6) continue
-      const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.dead ? Math.max(world.map.stand(u.x, u.y), u.z - 9.5 * age * age) : u.pz + (u.z - u.pz) * k + u.jump
+      const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.dead ? Math.max(world.map.stand(u.x, u.y), u.z - 9.5 * age * age) : u.pz + (u.z - u.pz) * k + hopOf(u, k)
       let dy = u.yaw - u.pyaw; if (dy > PI) dy -= 2 * PI; if (dy < -PI) dy += 2 * PI
       const yaw = u.pyaw + dy * k, lion = u.kind === 'lion', name = lion ? 'U_Lion' : 'U_Horse'
       sp.center.set(x, z + 1.3, -y); sp.radius = lion ? 3.6 : 2

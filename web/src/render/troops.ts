@@ -3,7 +3,7 @@ import { ME } from '../core/me.ts'
 import { houses } from './seen.ts'
 import * as THREE from 'three'
 import { RULES, TROOPS } from '../core/rules.ts'
-import { drawOf, type World, type Unit, type Building } from '../sim/world.ts'
+import { drawOf, hopOf, type World, type Unit, type Building } from '../sim/world.ts'
 import { BLOCKS, Batch, UNPACK, type Models } from './models.ts'
 import { AIM_DOWN, AIM_UP, BREAK, CLIPS, DRAWS, FIST, FRAMES, bakeRig, carries, sheathes, type Clip } from './rig.ts'
 import type { Lamps } from './lamps.ts'
@@ -425,7 +425,7 @@ export class Troops {
       if (u.team !== ME.team && !u.dead && !world.sees(ME.team, u)) continue
       if (u.dead && u.team !== ME.team && !world.sight[ME.team][world.seeCell(u.x, u.y)]) continue
       if (u.dead && u.kind !== 'catapult' && now - u.dead >= 2.4) continue
-      let x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + u.jump + (u.rider ? this.lift(u) : 0)
+      let x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + hopOf(u, k) + (u.rider ? this.lift(u) : 0)
       let dy = u.yaw - u.pyaw; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI
       const yaw = u.pyaw + dy * k
       // into the saddle and out of it he swings over in an arc; seated, his hips are where the saddle is

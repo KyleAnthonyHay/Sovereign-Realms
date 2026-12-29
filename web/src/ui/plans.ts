@@ -5,7 +5,7 @@ import type * as THREE from 'three'
 import { BUILDINGS } from '../core/rules.ts'
 import { GROUPS, type Game } from '../game.ts'
 import type { Mark } from '../sim/fleet.ts'
-import type { Field, Unit } from '../sim/world.ts'
+import { hopOf, type Field, type Unit } from '../sim/world.ts'
 import { healthBar } from './bars.ts'
 import { asset, I } from './dom.ts'
 import { REACH, SIGHT } from './rings.ts'
@@ -305,7 +305,7 @@ export class Plans {
     for (const l of this.pips.values()) l.length = 0
     for (const u of w.units) {
       if (u.dead || u === me || (u.team !== g.team && !w.sees(g.team, u))) continue
-      const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + u.jump, own = u.team === g.team
+      const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + hopOf(u, k), own = u.team === g.team
       // from afar a diamond in the colour of the platoon; in the hero's view over foes only
       const far = me ? 0 : Math.hypot(x - cp.x, z - cp.y, -y - cp.z) * same
       const a = me ? (own ? 0 : Math.min(1, (Math.hypot(x - me.x, y - me.y) - 5) / 7)) : Math.min(1, (far - 75) / 35)
@@ -327,7 +327,7 @@ export class Plans {
     }
     if (this.bars.size > 300) for (const id of this.bars.keys()) if (!w.unit(id)) this.bars.delete(id)
     this.diamonds(c)
-    this.shields(me)
+    this.shields(me, k)
     this.tags(me, k)
   }
   private diamonds(c: CanvasRenderingContext2D) {
@@ -340,12 +340,12 @@ export class Plans {
     c.globalAlpha = 1
   }
   /** a little shield beside those who are guarded */
-  private shields(me: Unit | null) {
+  private shields(me: Unit | null, k: number) {
     const w = this.g.world, c = this.c, a = 0.75 + 0.25 * Math.sin((performance.now() / 1000) * 4)
     for (const id of w.command.guarded()) {
       const u = w.unit(id)
       if (!u || u === me || u.team !== this.g.team) continue
-      const p = this.P(u.x, u.y, u.z + u.jump + 2.65); if (p.z > 1) continue
+      const p = this.P(u.px + (u.x - u.px) * k, u.py + (u.y - u.py) * k, u.pz + (u.z - u.pz) * k + hopOf(u, k) + 2.65); if (p.z > 1) continue
       const X = Math.round(p.x - 32), Y = Math.round(p.y - 20)
       c.fillStyle = `rgba(255,214,120,${a})`; c.fillRect(X - 3, Y - 3, 26, 26); c.fillStyle = PLATE; c.fillRect(X - 1, Y - 1, 22, 22); this.icon(I.shield, X, Y, 20)
     }
@@ -360,7 +360,7 @@ export class Plans {
       let u = first
       if (!u) { const x = l.reduce((s, q) => s + q.x, 0) / l.length, y = l.reduce((s, q) => s + q.y, 0) / l.length; for (const q of l) if (q !== me && (!u || Math.hypot(q.x - x, q.y - y) < Math.hypot(u.x - x, u.y - y))) u = q }
       if (!u || u.under) continue
-      const p = this.P(u.px + (u.x - u.px) * at, u.py + (u.y - u.py) * at, u.pz + (u.z - u.pz) * at + u.jump + (u.on ? 4.1 : 2.8)); if (p.z > 1) continue
+      const p = this.P(u.px + (u.x - u.px) * at, u.py + (u.y - u.py) * at, u.pz + (u.z - u.pz) * at + hopOf(u, at) + (u.on ? 4.1 : 2.8)); if (p.z > 1) continue
       const S = on === n ? 24 : 20, wd = Math.round(S * 0.9), X = Math.round(p.x - wd / 2), Y = Math.round(p.y - S - 5), col = GROUPS[n]
       c.fillStyle = 'rgba(5,5,8,.92)'; c.fillRect(X - 1, Y - 1, wd + 2, S + 2)
       c.globalAlpha = 0.25; c.fillStyle = col; c.fillRect(X, Y, wd, S); c.globalAlpha = 1

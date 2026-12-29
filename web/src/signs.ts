@@ -2,7 +2,7 @@
 // a rock being cleared, the corners being mended, how far a tower to be would reach. Painted over the picture.
 import { BUILDINGS, RULES, TROOPS } from './core/rules.ts'
 import type { Game } from './game.ts'
-import type { Building, Unit } from './sim/world.ts'
+import { hopOf, type Building, type Unit } from './sim/world.ts'
 import { I, asset, clock } from './ui/dom.ts'
 
 export interface Brush {
@@ -45,8 +45,8 @@ export class Signs {
     if (own && b.up > 0) { const U = BUILDINGS[b.kind].levels[b.level], X = x + 12, Y = Math.round(y), c = B.g; this.g.plans.icon(I.crown, X - 84, Y - 8, 24); B.bar(X, Y, 110, b.up, GOLD, 9); c.textAlign = 'left'; c.font = '700 14px Roboto'; B.shade(c, `level ${b.level + 1}  ${clock(Math.ceil((1 - b.up) * U.time))}`, X + 61, Y + 10, PALE); c.textAlign = 'center'; c.font = '700 12px Roboto' }
   }
   /** the arrow over the one whose row in a list the pointer is on (DrawUnitHighlight) */
-  mark(B: Brush, u: Unit) {
-    const p = B.P(u.x, u.y, u.z + u.jump + (u.on ? 3.4 : 2.1)), t = performance.now() / 1000; if (p.z > 1) return
+  mark(B: Brush, u: Unit, k: number) {
+    const p = B.P(u.px + (u.x - u.px) * k, u.py + (u.y - u.py) * k, u.pz + (u.z - u.pz) * k + hopOf(u, k) + (u.on ? 3.4 : 2.1)), t = performance.now() / 1000; if (p.z > 1) return
     const c = B.g, y = p.y - 6 - 6 * (0.5 + 0.5 * Math.sin(7 * t)); c.fillStyle = '#ffcf5c'; c.strokeStyle = 'rgba(0,0,0,.75)'; c.lineWidth = 2; c.lineJoin = 'round'; c.beginPath()
     c.moveTo(p.x, y); c.lineTo(p.x - 12, y - 14); c.lineTo(p.x - 4, y - 14); c.lineTo(p.x - 4, y - 26); c.lineTo(p.x + 4, y - 26); c.lineTo(p.x + 4, y - 14); c.lineTo(p.x + 12, y - 14); c.closePath(); c.stroke(); c.fill()
   }

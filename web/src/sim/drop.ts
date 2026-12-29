@@ -67,7 +67,7 @@ export class Drops {
     const o = u.over!, w = this.w, z = u.z, vx = dx / DT, vy = dy / DT
     if (vx * vx + vy * vy > 1.4 && (vx !== o[0] || vy !== o[1]) && this.good(u, vx, vy)) { o[0] = vx; o[1] = vy }
     if (!this.go(u, o[0], o[1])) { u.over = undefined; u.vx = u.vy = 0; return false }
-    u.pz += u.z - z; u.vx = o[0]; u.vy = o[1]
+    u.pz += u.z - z; u.pj -= u.z - z; u.vx = o[0]; u.vy = o[1]
     if (u.jump <= 0 && w.nav.free(w.nav.cell(u.x, u.y))) u.over = undefined
     return true
   }
