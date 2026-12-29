@@ -13,6 +13,12 @@ const stones: Record<string, number[]> = {
   SM_RD_Boulder_A: [-0.838, 0.838, -0.833, 0.836], SM_RD_Boulder_B: [-1.731, 0.903, -0.894, 1.513], SM_RD_Boulder_C: [-0.565, 1.522, -1.737, 0.951],
   SM_RD_SeaRock_A: [-1.201, 1.201, -1.108, 1.419], SM_RD_SeaRock_B: [-1.491, 1.429, -1.295, 2.479], SM_RD_SeaRock_C: [-1.85, 2.692, -2.989, 3.047],
 }
+// Base radius and column height before instance scaling (hcassets, pzassets_coast and trees_tall).
+const trunks: Record<string, number[]> = {
+  SM_RD_Pine_A: [0.36, 7.7], SM_RD_Pine_B: [0.36, 5.95], SM_RD_Pine_C: [0.36, 9.8],
+  SM_RD_Blossom_A: [0.33, 2.59], SM_RD_Blossom_B: [0.27, 2.05], SM_RD_Blossom_C: [0.408, 3.13],
+  SM_Tree2_A: [1.032, 13.5], SM_Tree2_B: [0.936, 15.39], SM_Tree2_C: [0.576, 8.91], SM_Tree2_D: [0.324, 5.67],
+}
 const inside = (p: Solid, x: number, y: number, r: number) => {
   const dx = x - p.x, dy = y - p.y
   if (p.tree >= 0) return dx * dx + dy * dy < (p.a + r) ** 2
@@ -50,6 +56,13 @@ export class Solids {
           box(0, 2.2 * j, 2.7, 3.8 + 2 * a, a + 0.06, 0.5, BOTH)
         }
         box(0, -0.02, 3.21, 4.28, 0.42, 0.34, BOTH)
+        // Knee braces, the lagging between frames and the back of the tunnel (rdassets).
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 8; i++) box(side * (1.6 - i * 0.1), -0.02, 1.87 + 0.09625 * i, 0.23, 0.24, 0.3, BOTH)
+          for (let j = 0; j < 3; j++) box(side * 1.72, 2.2, 0.3 + 0.85 * j, 0.06, 4.6, 0.3, BOTH)
+        }
+        box(0, 2.2, 2.7, 3.7, 4.7, 0.08, BOTH)
+        box(0, 5.95, -0.2, 3.9, 0.1, 3.1, BOTH)
       } else if (m === 'SM_RD_LongBridge' || m === 'SM_RD_PlankBridge') {
         const long = m === 'SM_RD_LongBridge', L = long ? 53 : 12.5, rail = long ? 1.1 : 0.95, y = long ? 2 : 1.6
         box(0, 0, -0.09, L, 2 * y - 0.1, 0.09, RAY)
@@ -70,9 +83,13 @@ export class Solids {
         }
       }
     })
+    // Scenery collects live trees in scatter order. Isolated test worlds can supply their own trunks.
+    const kinds = w.treeUp.length ? w.map.meta.scatter.flatMap((k) => trunks[k.mesh] ? Array<number[]>(k.count).fill(trunks[k.mesh]) : []) : []
     for (let i = 0; i < w.treeUp.length; i++) {
-      const x = w.trees[i * 3], y = w.trees[i * 3 + 1], a = Math.min(0.5, w.trees[i * 3 + 2]), low = w.map.ground(x, y)
-      this.add({ x, y, a, b: a, c: 1, s: 0, low, high: low + (w.crowns[2 * i] ?? 8) * 0.7, mask: BOTH, tree: i, prop: -1, portal: false })
+      const x = w.trees[i * 3], y = w.trees[i * 3 + 1], radius = w.trees[i * 3 + 2], low = w.map.ground(x, y)
+      const t = kinds.length === w.treeUp.length ? kinds[i] : null, a = t ? t[0] * radius / 0.6 : Math.min(0.5, radius)
+      const high = low + (t ? t[1] * radius / 0.6 : (w.crowns[2 * i] ?? 8) * 0.7)
+      this.add({ x, y, a, b: a, c: 1, s: 0, low, high, mask: BOTH, tree: i, prop: -1, portal: false })
     }
   }
   remove(cells: number[]) { for (const q of cells) { const n = (this.cells.get(q) ?? 1) - 1; if (n) this.cells.set(q, n); else this.cells.delete(q) } }

@@ -36,7 +36,7 @@ test('capsules catch steep shots, respect jump height and have one radius for in
   assert.equal(bodyHit(u, x - 4, y + u.r.r + 0.15, z + 1, 8, 0, 0), 2)
   u.jump = 2.5; assert.equal(bodyHit(u, x - 4, y, z + 1, 8, 0, 0), 2)
 })
-test('hulls intercept enemy shots at each ship?s rail height only', () => {
+test('hulls intercept enemy shots at each ship’s rail height only', () => {
   const { w } = start()
   for (const [i, kind] of (['troopship', 'scout', 'galleon', 'hulk'] as const).entries()) {
     const s = w.fleet.add(kind, 0, i * 40, 0, 0)

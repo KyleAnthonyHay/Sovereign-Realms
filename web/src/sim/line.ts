@@ -44,11 +44,20 @@ export class Lines {
   private lookout(b: Building, x: number, y: number, z: number) {
     const c = cos(b.yaw), s = sin(b.yaw), dx = x - b.x, dy = y - b.y, p = Math.abs(dx * c + dy * s), q = Math.abs(dx * s - dy * c), m = Math.max(p, q), h = z - b.z
     if (h < 4) return m < (h < 1.5 ? 4.5 : 3.8)
-    if (h < LOOKOUT - 1.1) return m < 3.2
-    if (h < LOOKOUT) return m < 4
-    if (h < LOOKOUT + 1.4 && Math.min(p, q) > 3.4 && m < 4.2) return true
-    if (h < LOOKOUT + 1.13) return m > 3.55 && m < 3.95 && (h > LOOKOUT + 0.88 || (h > LOOKOUT + 0.38 && h < LOOKOUT + 0.63))
-    return h > LOOKOUT + 3 && m < (h < 17 ? 4.4 : 1)
+    if (h < 9.5) return m < 3.2
+    const inner = Math.min(p, q)
+    if (inner >= 3.375 && m <= 4.25 && h <= 11.875) return true
+    if (h < LOOKOUT) return m <= (h < 9.75 ? 3.2 : 4)
+    // watch_tower.py: posts keep the central six metres open under the tie beams.
+    if (inner >= 3 && m <= 3.5 && h <= 13.5) return true
+    if (h <= 11.75 && m >= 3.625 && m <= 4 && (inner <= 0.125 || inner >= 1.5 && inner <= 1.75)) return true
+    if (h <= 11.625 && m <= 3.875 && (m >= 3.625 && h >= 11.375 || m >= 3.75 && h >= 10.875 && h <= 11.125)) return true
+    if (h < 13.5) return false
+    if (h < 14) return m >= 3 && m <= 3.5
+    if (h < 14.25) return m >= 2.75 && m <= 4.25
+    if (h < 14.75) return m <= 4.25
+    if (h < 17) return m <= 4 - 0.75 * Math.floor((h - 14.5) / 0.5)
+    return h < 17.875 ? m <= (h < 17.375 ? 0.625 : 0.5) : h <= 20.625 && m <= (h < 18.125 || h >= 20.25 ? 0.25 : 0.125)
   }
   /** how high a building stands over that spot: a yard's fence is low, over a field there is only air */
   private top(b: Building, x: number, y: number) {

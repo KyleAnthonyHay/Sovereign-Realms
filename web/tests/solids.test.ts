@@ -42,6 +42,9 @@ test('a live trunk blocks walking, mounting and shots until it falls', () => {
 test('the mine frame blocks both channels, hidden prop boxes bear feet only', () => {
   const { w } = start()
   assert.equal(w.lines.at(-17, 282.13, 48.35), THING)
+  assert.equal(w.lines.trace(-15.9, 284, 49.3, 0, 0, 2)?.what, THING)
+  assert.equal(w.lines.trace(-17.6, 282.75, 50.34, 1.2, 0, 0)?.what, THING)
+  assert.equal(w.lines.trace(-17.6, 284, 49.3, 6.8, 0, 0)?.what, THING)
   assert.equal(w.solids.blocked(-18, 282.13, -16, 282.13, 48, 0.4), true)
   for (const [m, h] of [['Crate_A', 0.62], ['Barrel', 0.95], ['Boulder_A', 1.6], ['SeaRock_A', 1.6], ['GoldCart', 1]] as const) {
     const { p: [x, y, z], s } = map.meta.props.find((p) => p.m === 'SM_RD_' + m)!

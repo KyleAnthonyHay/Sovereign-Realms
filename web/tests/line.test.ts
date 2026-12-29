@@ -6,6 +6,13 @@ import { Orders, sum, type Cmd } from '../src/net/orders.ts'
 import { GUARD, TROOPS } from '../src/core/rules.ts'
 
 const map = loadMap()
+test('lookout posts and sloping roof stop arrows, the open lookout and sky above the finial do not', () => {
+  const w = new World(map, { seed: 5 }), b = w.buildings.find((b) => b.kind === 'tower')!, L = w.lines
+  L.along(b.x, b.y, b.x, b.y)
+  const at = (x: number, y: number, h: number) => L.at(b.x + x * Math.cos(b.yaw) + y * Math.sin(b.yaw), b.y + x * Math.sin(b.yaw) - y * Math.cos(b.yaw), b.z + h)
+  assert.equal(at(0, 0, 24), 0); assert.ok(at(0, 0, 19)); assert.equal(at(0, 0, 13.8), 0)
+  assert.ok(at(3.2, 3.2, 12.6)); assert.ok(at(0, 0, 16)); assert.equal(at(3.5, 0, 16), 0)
+})
 /** open level ground before the first Temple; its corner archers are gone */
 const start = (o: { trees?: Float32Array; crowns?: Float32Array } = {}) => {
   const w = new World(map, { seed: 9, ...o }), q = new Orders(w), c = w.realms[0].castle!, seen: Event[] = []
