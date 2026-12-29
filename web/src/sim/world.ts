@@ -1497,12 +1497,13 @@ export class World {
   private shift(u: Unit, dx: number, dy: number, leap = false) {
     if (u.roof) { this.roofs.step(u, dx, dy); return }
     if (u.over) { this.drops.step(u, dx, dy); return }
-    const n = this.nav, k = n.cell(u.x, u.y), S = this.solids
+    const n = this.nav, k = n.cell(u.x, u.y), S = this.solids, led = !!u.ctrl && !u.r.siege && !this.mounts.winged(u)
     const blocked = (X: number, Y: number) => u.ctrl && S.blocked(u.x, u.y, X, Y, u.z + u.jump, bodyRadius(u), u.jump ? 0 : stepHeight(u))
     const go = (X: number, Y: number) => {
       if (blocked(X, Y)) return false
       const q = n.cell(X, Y), t = this.temples.steps(u, X, Y)
       if (t === false) return false
+      if (t === null && led && this.roofs.plot(q)) return this.roofs.vault(u, X, Y, stepHeight(u))
       if (t === null && q !== k && !n.steps(k, q)) {
         const prop = u.ctrl && (S.cells.has(k) || S.cells.has(q)) && n.open[q] && n.solid[q] <= (S.cells.get(q) ?? 0) && this.floor(X, Y) <= u.z + u.jump + stepHeight(u)
         const l = leap ? n.ledge(k, q) : 0
@@ -1512,7 +1513,7 @@ export class World {
     }
     if (go(u.x + dx, u.y + dy) || (u.ctrl && !blocked(u.x + dx, u.y + dy) && this.drops.off(u, u.x + dx, u.y + dy))) return
     if (Math.abs(dx) > Math.abs(dy) ? go(u.x + dx, u.y) || go(u.x, u.y + dy) : go(u.x, u.y + dy) || go(u.x + dx, u.y)) return
-    if (n.solid[k] && !(u.ctrl && S.cells.has(k))) { const q = n.near(u.x, u.y, this.landAt(n.region[k])); if (q >= 0) { u.x += Math.sign(n.cx(q) - u.x) * 0.15; u.y += Math.sign(n.cy(q) - u.y) * 0.15 } }
+    if (n.solid[k] && !(u.ctrl && S.cells.has(k)) && !(led && this.roofs.plot(k))) { const q = n.near(u.x, u.y, this.landAt(n.region[k])); if (q >= 0) { u.x += Math.sign(n.cx(q) - u.x) * 0.15; u.y += Math.sign(n.cy(q) - u.y) * 0.15 } }
   }
 
   /** a push by his own strength: the lion's spring */

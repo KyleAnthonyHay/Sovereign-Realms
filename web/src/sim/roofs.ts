@@ -43,6 +43,29 @@ export class Roofs {
     }
     return { z: floor, b: null, raw: false, lid: 1e9 }
   }
+  /** is a cell shut by a building's plot alone (not the Temple's, whose halls have their own walls), and is it built */
+  plot(k: number): boolean {
+    const w = this.w, n = w.nav; if (!n.open[k] || n.solid[k] - (w.solids.cells.get(k) ?? 0) !== 1) return false
+    const x = n.cx(k), y = n.cy(k)
+    for (const b of w.buildings) if (b.kind !== 'mine' && b.kind !== 'castle' && b.done && Math.abs(b.cx - x) < 20 && Math.abs(b.cy - y) < 20 && !b.inner.has(k) && b.cells.includes(k)) return true
+    return false
+  }
+  /** one whom a player leads, on the ground or in a jump, over a plot: only what stands there is in his way, and a fence no higher than his jump he
+   *  clears (the buildings' own meshes stop him in the original; the armies' ways go round by the gate). `step`: how high he steps */
+  vault(u: Unit, X: number, Y: number, step: number): boolean {
+    const dx = X - u.x, dy = Y - u.y, d = hyp(dx, dy); if (d < 1e-6) return true
+    const up = u.jump > 0 ? u.jump + 0.1 : step, high = u.z + Math.max(u.jump, 0)
+    // (what is before his chest, and what is under his feet)
+    for (const f of [0.3, 0]) {
+      const x = X + dx / d * f, y = Y + dy / d * f, t = this.under(x, y, high)
+      if (t.raw || t.z - u.z > up || t.lid < high) return false
+      if (f) continue
+      const rise = t.z - u.z
+      if (t.b) { u.jump = Math.max(0, u.jump - rise); u.z = t.z; u.pz += rise; u.pj -= rise; u.roof = t.b.id }
+      u.x = X; u.y = Y
+    }
+    return true
+  }
   /** one step of him who is on a roof: false if a wall, a parapet or nothing to stand on is before him */
   step(u: Unit, dx: number, dy: number) {
     if (!this.go(u, u.x + dx, u.y + dy)) { const a = Math.abs(dx) > Math.abs(dy); if (!(a ? this.go(u, u.x + dx, u.y) : this.go(u, u.x, u.y + dy))) { if (a) this.go(u, u.x, u.y + dy); else this.go(u, u.x + dx, u.y) } }

@@ -272,6 +272,7 @@ export class Mounts {
     if (dz >= -MOUNT.step) return n.free(k)
     return this.over(u)
   }
+  winged(u: Unit) { return !!(u.fly || this.mountOf(u)?.fly) }
   /** the ground ends under the Lion's paws: it is in the air (false: he has no wings under him) */
   over(u: Unit): boolean {
     const f = (u.fly ? u : this.mountOf(u))?.fly
