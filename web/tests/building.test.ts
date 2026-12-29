@@ -190,3 +190,10 @@ test('the practice dummies of a Barracks stand in its yard, and only once it is 
   for (let i = 0; i < 6; i += 2) assert.ok(g.w.gapTo(b, at[i], at[i + 1]) <= 0, 'inside its yard')
   b.done = false; assert.equal(dummiesOf(b).length, 0)
 })
+
+test('a recruit with nowhere to go waits on open ground by the door, on its own level and off the plots', () => {
+  const g = start(), w = g.w, b = w.addBuilding('workshop', 0, -0.5, 181.5, 0, true), farm = w.addBuilding('farm', 0, -13.5, 158, 0, true)
+  // (the yard's middle lies at the foot of the cliff before it)
+  assert.ok(w.map.stand(b.hx, b.hy - 5) < b.z - 8)
+  for (let i = 0; i < 6; i++) { const u = w.spawn('catapult', 0, b.hx, b.hy); w.works.muster(b, u); const o = u.order as { x: number; y: number }; assert.ok(Math.abs(w.map.stand(o.x, o.y) - b.z) < 4 && Math.hypot(o.x - b.hx, o.y - b.hy) < 30, `near and level (${o.x.toFixed(0)}, ${o.y.toFixed(0)})`); assert.ok(w.gapTo(b, o.x, o.y) > 0 && w.gapTo(farm, o.x, o.y) > 0) }
+})
