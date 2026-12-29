@@ -10,7 +10,7 @@ const store = new Map<string, string>(), box = { getItem: (k: string) => store.g
 for (const k of ['sessionStorage', 'localStorage']) Object.defineProperty(globalThis, k, { value: box, configurable: true })
 Object.defineProperty(globalThis, 'window', { value: globalThis, configurable: true })
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const SDP = 'v=0\r\no=- 1642405923658454237 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\na=extmap-allow-mixed\r\na=msid-semantic: WMS\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=candidate:2003729751 1 udp 2113937151 cacb5add-1fda-4701-b3e4-8f322e522665.local 51458 typ host generation 0 network-cost 999\r\na=candidate:1 1 tcp 1518280447 192.168.1.2 9 typ host tcptype active\r\na=ice-pwd:0PS9WG94ug2HTBR+cTyL3L4T\r\na=mid:0\r\n'
+const SDP = 'v=0\r\no=- 1642405923658454237 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\na=extmap-allow-mixed\r\na=msid-semantic: WMS\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=candidate:2003729751 1 udp 2113937151 cacb5add-1fda-4701-b3e4-8f322e522665.local 51458 typ host generation 0 network-cost 999\r\na=candidate:1 1 tcp 1518280447 192.168.1.2 9 typ host tcptype active\r\na=ice-pwd:example-example-example\r\na=mid:0\r\n'
 
 test('an invite comes through a chat whole: broken lines, small letters, words around it, a link', async () => {
   const s = trim(SDP), t = await seal('invite', { c: 'K7QM2X', n: 'Ann é', v: '9-abc', s })
@@ -26,7 +26,7 @@ test('what is not whole, or the wrong one of the two, is told in words', async (
 })
 test('address helpers: none by itself, a STUN server, a relay with its name and password', () => {
   assert.deepEqual(helpers('  '), []); assert.deepEqual(helpers('stun.example.org:3478'), [{ urls: 'stun:stun.example.org:3478' }])
-  assert.deepEqual(helpers('stun:10.0.0.5 turn:ann:pw@relay.example.org:3478?transport=tcp'), [{ urls: 'stun:10.0.0.5' }, { urls: 'turn:relay.example.org:3478?transport=tcp', username: 'ann', credential: 'pw' }])
+  assert.deepEqual(helpers('stun:10.0.0.5 turn:ann:example@relay.example.org:3478?transport=tcp'), [{ urls: 'stun:10.0.0.5' }, { urls: 'turn:relay.example.org:3478?transport=tcp', username: 'ann', credential: 'example' }])
   for (const bad of ['http://x', 'turn:relay.example.org', 'stun:a b:c:d']) assert.throws(() => helpers(bad), /helper is written/)
 })
 test('the host at his own room: lobby, turns, orders, and an end that leaves nothing running', async () => {
