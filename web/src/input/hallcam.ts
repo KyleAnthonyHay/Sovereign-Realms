@@ -15,6 +15,8 @@ export class HallCam {
   private f = 1
   private solid(lx: number, lz: number, h: number): boolean {
     if (wall(lx, lz)) return h < 11.6
+    // (the altar of incense: he who rises from it and looks to the door had the camera inside it)
+    if (h < 3.3 && Math.abs(lx) < 1.16 && lz > -4.2 && lz < -1.98) return true
     if (lz > TEMPLE.door + 0.5 || lz < -11.6 || Math.abs(lx) > 9.2) return false
     return h > (Math.abs(lx) < 5.15 ? 11.5 : 5.9) - PROBE || h < floorOf(lx, lz) + 0.12 || (this.shut && Math.abs(lx) < 2.3 && lz > TEMPLE.door - 0.2 && h < 6.5)
   }

@@ -146,10 +146,11 @@ async function begin() {
     const field = (v: string, ph: string, n: number) => h('input.field', { value: v, placeholder: ph, maxLength: n, spellcheck: false }) as HTMLInputElement
     const last = lastSeat(), who = field(name, 'Your name', 18), at = field(code || last?.code || '', 'Code', 6); at.classList.add('code')
     const keep = () => { name = who.value.trim() || 'Player'; try { localStorage.setItem('sr-name', name) } catch { /* fine */ } return name }
-    const join = () => { const c = at.value.trim().toUpperCase(); if (c.length === 6) enter(new Room(serverUrl(), { t: 'join', name: keep(), code: c, ...(last?.code === c ? { key: last.key } : {}) })); else at.focus() }
+    const bad = h('p.bad', { hidden: !why }, why ?? '')
+    const join = () => { const c = at.value.trim().toUpperCase(); if (c.length === 6) enter(new Room(serverUrl(), { t: 'join', name: keep(), code: c, ...(last?.code === c ? { key: last.key } : {}) })); else { bad.textContent = 'A match code is 6 letters and digits, like K7QM2X'; bad.hidden = false; at.focus() } }
     const go = big('Join', join), say = () => { go.textContent = last && at.value.trim().toUpperCase() === last.code ? 'Rejoin' : 'Join' }; say(); at.addEventListener('input', say)
     at.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.stopPropagation(); join() } })
-    open(veil([h('div.sheet.panel', null, h('h2', null, 'Multiplayer'), why ? h('p.bad', null, why) : null, h('div.lab', null, 'Name'), who, h('div.lab', null, 'Join a match: its code'), h('div.row', null, at, go), last ? h('p.kept1', null, 'You left a match under way: REJOIN takes you back to your side') : null, h('div.lab', null, 'Or host one and share its code: map, sides, mode and fog are chosen in the room'), h('div.foot', { style: 'margin-top:0' }, big('Back', title), big('Host a match', () => enter(new Room(serverUrl(), { t: 'make', name: keep() })), '.go')))]), title)
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Multiplayer'), bad, h('div.lab', null, 'Name'), who, h('div.lab', null, 'Join a match: its code'), h('div.row', null, at, go), last ? h('p.kept1', null, 'You left a match under way: REJOIN takes you back to your side') : null, h('div.lab', null, 'Or host one and share its code: map, sides, mode and fog are chosen in the room'), h('div.foot', { style: 'margin-top:0' }, big('Back', title), big('Host a match', () => enter(new Room(serverUrl(), { t: 'make', name: keep() })), '.go')))]), title)
   }
   const enter = (r: Room) => {
     room = r
@@ -292,6 +293,7 @@ async function begin() {
     if (game) quit()
     open(null); G.uSightOn.value = 1
     const g = new Game(a, view, sound, set, over, r ?? new Solo(b ? { log: b.log, steps: b.steps } : undefined, !!state), s, b, state)
+    if (r?.paused) g.paused = true      // (come back into a match the host has stopped)
     game = g; hud = new Hud(g, a.thumb, { help: () => { if (!r) g.paused = true; keys(goOn) }, pause: () => pause() })
     ui.append(hud.root); g.listen(cv); g.onPause = () => pause(); g.onOver = ended; hud.net = r
     if (!b) g.note(g.team ? 'You hold the south Temple' : 'You hold the north Temple', 27)

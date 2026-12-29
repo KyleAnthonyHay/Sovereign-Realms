@@ -81,9 +81,11 @@ export class Room implements Link {
   /** the room's song (all in it hear the same soundtrack) and how long ago it began, ms */
   onSong: (song: number, ago: number) => void = () => {}
   private timer: ReturnType<typeof setInterval>
+  /** the code he asked for */
+  private sought: string
 
   constructor(url: string, hello: { t: 'make'; name: string } | { t: 'join'; name: string; code: string; key?: string } | { t: 'again'; code: string; key: string }) {
-    this.url = url; this.ws = this.open(hello)
+    this.sought = 'code' in hello ? hello.code : ''; this.url = url; this.ws = this.open(hello)
     this.timer = setInterval(() => { this.tell({ t: 'ping', at: performance.now() }) }, 2000)
   }
   private open(hello: object) {
@@ -113,7 +115,7 @@ export class Room implements Link {
       case 'left': this.away.set(m.id, { name: m.name, left: !!m.left }); this.onNote(`${this.who(m.name)} has ${m.left ? 'left the match' : 'disconnected'}: they can rejoin with ${this.code}`, true); this.onAway(); break
       case 'back': this.away.delete(m.id); if (m.id !== this.me) this.onNote(`${this.who(m.name)} is back in the match`, false); this.onAway(); break
       case 'apart': this.onNote('The players\' battles no longer agree', true); break
-      case 'no': this.closed = true; if (!/already begun|belongs|versions/.test(m.why)) forget(); clearInterval(this.timer); this.ws.close(); this.onGone(m.why); break
+      case 'no': this.closed = true; if (!/already begun|belongs|versions/.test(m.why) && [undefined, this.code || this.sought].includes(lastSeat()?.code)) forget(); clearInterval(this.timer); this.ws.close(); this.onGone(m.why); break
       case 'pong': this.ping = performance.now() - m.at; break
       case 'song': if (Number.isInteger(m.n) && m.n >= 0 && m.ago >= 0) this.onSong(m.n, m.ago); break
     }
@@ -136,7 +138,7 @@ export class Room implements Link {
 }
 /** the last battle he was in: its code and his place, kept when the page is closed */
 export function lastSeat(): { code: string; key: string } | null { try { return JSON.parse(localStorage.getItem('sr-last') ?? 'null') as { code: string; key: string } | null } catch { return null } }
-const forget = () => { try { localStorage.removeItem('sr-last') } catch { /* private window */ } }
+const forget = () => { try { localStorage.removeItem('sr-last'); sessionStorage.removeItem('sr-seat') } catch { /* private window */ } }
 const keepSeat = (code: string, key: string) => { try { sessionStorage.setItem('sr-seat', JSON.stringify({ code, key })) } catch { /* private window */ } }
 export function seat(): { code: string; key: string } | null { try { return JSON.parse(sessionStorage.getItem('sr-seat') ?? 'null') as { code: string; key: string } | null } catch { return null } }
 /** the page's own server, or the one the build was told of */

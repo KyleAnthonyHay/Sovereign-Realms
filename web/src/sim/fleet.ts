@@ -3,6 +3,7 @@
 import { atan2, cos, hyp, sin, sq } from '../core/det.ts'
 import { FLEET, PLANK, SHIPS, deckClamp, deckLevel, deckWay, deckZ, holdClear, holdDoor, holdZ, type Place, type ShipKind, type ShipRule } from '../core/ships.ts'
 import { landing } from './ashore.ts'
+import { WADE } from './wade.ts'
 import { deckMark } from './deckfire.ts'
 import { groupGoals, hullGap, inHull } from './hull.ts'
 import { Sea, type Pt, type Slip } from './sea.ts'
@@ -38,6 +39,8 @@ const out3 = (t: number) => { const q = 1 - clamp(t, 0, 1); return 1 - q * q * q
 const glide = (t: number) => { const A = 0.3, k = 2 / (2 - A); t = clamp(t, 0, 1); return t < A ? (k * t * t) / (2 * A) : k * (t - A / 2) }
 const settle = (t: number) => { const A = 0.3; t = clamp(t, 0, 1); return t < A ? (t * t) / A : A + 2 * (t - A) - sq(t - A) / (1 - A) }
 const LANE = 2 * 3.438 + 4.5, LANES = [LANE, LANE * 0.6], SOON = [0.75, 1.5, 2.5, 3.5, 5], DOCK_RANGE = 30, RANGE = 36
+/** the lowest ground a gangplank goes down to: a beach is waded at its edge (PlankDropFor) */
+const FOOT = -WADE - 0.05
 
 export class Fleet {
   readonly sea: Sea
@@ -145,6 +148,7 @@ export class Fleet {
     if (pick) { const l = S.berth(pick, p.stemX, p.hb); return { x: l.x, y: l.y, yaw: atan2(-pick.oy, -pick.ox), slip: pick.id } }
     // else alongside a shore or a quay
     const from = S.openNear(s.x, s.y, 8), fx = from < 0 ? s.x : S.px(from), fy = from < 0 ? s.y : S.py(from)          // (no docking move crosses a headland)
+    // (a little further is better than a long wade from a bar off the beach)
     const list: { x: number; y: number; yaw: number; nx: number; ny: number; sc: number }[] = [], R = Math.ceil(radius / 2.5), c0 = S.cell(s.x, s.y), i0 = c0 % S.n, j0 = (c0 / S.n) | 0, own = S.sea[Math.max(0, from)]
     for (let j = Math.max(0, j0 - R); j <= Math.min(S.n - 1, j0 + R); j++) for (let i = Math.max(0, i0 - R); i <= Math.min(S.n - 1, i0 + R); i++) {
       const k = j * S.n + i
@@ -152,11 +156,11 @@ export class Fleet {
       const x = S.px(k), y = S.py(k)
       if (hyp(x - s.x, y - s.y) > radius || S.inSlipZone(x, y)) continue
       const l = S.landing(x, y, 9.5)
-      if (!l || l.z < -0.3 || l.z > p.gates[0][2] + 1.2) continue
+      if (!l || l.z < FOOT || l.z > p.gates[0][2] + 1.2) continue
       const to = atan2(l.y - y, l.x - x)
       for (const side of [1, -1]) for (const sw of [0, 15 * D, -15 * D]) {
         const yaw = wrap(to + side * Math.PI / 2 + sw)
-        list.push({ x, y, yaw, nx: cos(to), ny: sin(to), sc: hyp(l.x - px, l.y - py) + 0.5 * l.d + (2 * Math.abs(wrap(yaw - s.yaw))) / D / 100 + (sw ? 0.6 : 0) })
+        list.push({ x, y, yaw, nx: cos(to), ny: sin(to), sc: hyp(l.x - px, l.y - py) + 0.5 * l.d + 12 * Math.max(0, -0.3 - l.z) + (2 * Math.abs(wrap(yaw - s.yaw))) / D / 100 + (sw ? 0.6 : 0) })
       }
     }
     list.sort((a, b) => a.sc - b.sc)
@@ -175,9 +179,25 @@ export class Fleet {
         x = X; y = Y
       }
       if ([p.sternX, p.stemX].some((a) => [-p.hb, p.hb].some((b) => S.inSlipZone(x + c * a + n * b, y + n * a - c * b)))) continue
-      if (this.gangplanks(p, x, y, q.yaw).length) return { x, y, yaw: q.yaw, slip: -1 }
+      if (this.gangplanks(p, x, y, q.yaw).length && !this.crossed(s, x, y, q.yaw)) return { x, y, yaw: q.yaw, slip: -1 }
     }
     return null
+  }
+  /** how far a docking move stands off while it swings, and which way (no end passes through the quay's corner) */
+  private bulge(s: Ship, x1: number, y1: number, a1: number) {
+    const sw = Math.abs(wrap(a1 - s.yaw)), c = cos(a1), n = sin(a1), off = (x1 - s.x) * n - (y1 - s.y) * c, side = off >= 0 ? 1 : -1, X = s.plan.stemX * 0.9
+    return { bulge: clamp(Math.abs(sin(sw)) * X + (sw > Math.PI / 2 ? X : 0) - Math.abs(off), 0, 12), nx: n * side, ny: -c * side }
+  }
+  /** where she is at T, 0..1, of the eased move to a berth */
+  private glide(d: { x0: number; y0: number; a0: number; x1: number; y1: number; a1: number; bulge: number; nx: number; ny: number }, T: number) {
+    const c = cos(d.a1), n = sin(d.a1), dx = d.x1 - d.x0, dy = d.y1 - d.y0, a = dx * c + dy * n, b = dx * n - dy * c, i = smooth(0.2, 1, T), o = out3(T), bu = d.bulge * sin(Math.PI * Math.min(T / 0.8, 1)) * (1 - i / 2)
+    return { x: d.x0 + c * a * o + n * b * i - d.nx * bu, y: d.y0 + n * a * o - c * b * i - d.ny * bu, yaw: wrap(d.a0 + wrap(d.a1 - d.a0) * out3(T / 0.75)) }
+  }
+  /** would the docking move there take her through another ship, where that one lies or will have sailed to by then */
+  private crossed(s: Ship, x1: number, y1: number, a1: number) {
+    const near = this.near(s, 75), d = { x0: s.x, y0: s.y, a0: s.yaw, x1, y1, a1, ...this.bulge(s, x1, y1, a1) }
+    if (near.length) for (let i = 1; i <= 10; i++) { const T = i / 10, at = this.glide(d, T); for (const h of near) if (hullGap(s.plan, at.x, at.y, at.yaw, h.plan, h.x + h.vx * 1.25 * T, h.y + h.vy * 1.25 * T, h.yaw) < 0.4) return true }
+    return false
   }
   /** where the gangplanks of a ship lying so reach the land */
   private gangplanks(p: ShipRule, x: number, y: number, yaw: number): Plank[] {
@@ -191,7 +211,7 @@ export class Fleet {
         if (!l) return
         // (its foot a little way onto the land, so that he who steps down stands on it)
         const dx = l.x - x, dy = l.y - y, ly = (dx * n - dy * c) * side, h = l.z - gz
-        if (ly < p.hb - 0.3 || h < -1.9 - (gz - 1.5) - 0.3 || h > 1.2 || l.d > PLANK.reach) return
+        if (ly < p.hb - 0.3 || h < Math.min(-1.9 - Math.max(0, gz - 1.5), FOOT - gz) || h > 1.2 || l.d > PLANK.reach) return
         if (got.length && hyp(got[0].P.x - l.x, got[0].P.y - l.y) < 2) return
         got.push({ P: { gate, side, x: l.x, y: l.y, z: l.z, last: -9 }, d: l.d })
       })
@@ -254,7 +274,7 @@ export class Fleet {
       if (d <= r && !S.inSlipZone(X, Y) && !but.some((p) => hyp(p.x - X, p.y - Y) < 25)) list.push({ k, d })
     }
     list.sort((a, b) => a.d - b.d || a.k - b.k)
-    for (const { k } of list) { const X = S.px(k), Y = S.py(k), l = S.landing(X, Y, 9.5); if (l && l.z >= -0.3 && l.z <= s.plan.gates[0][2] + 1.2 && ok(l)) return { x: X, y: Y } }
+    for (const { k } of list) { const X = S.px(k), Y = S.py(k), l = S.landing(X, Y, 9.5); if (l && l.z >= FOOT && l.z <= s.plan.gates[0][2] + 1.2 && ok(l)) return { x: X, y: Y } }
     return null
   }
   /** straight into the berth in reach */
@@ -377,9 +397,9 @@ export class Fleet {
       }
     }
     s.detour = -1
-    const d = hyp(x1 - s.x, y1 - s.y), sw = Math.abs(wrap(b.yaw - s.yaw)), c = cos(b.yaw), n = sin(b.yaw), off = (x1 - s.x) * n - (y1 - s.y) * c, side = off >= 0 ? 1 : -1
+    const d = hyp(x1 - s.x, y1 - s.y), sw = Math.abs(wrap(b.yaw - s.yaw)), off = this.bulge(s, x1, y1, b.yaw)
     s.path = []; s.speed = 0; s.sailing = true
-    s.dock = { x0: s.x, y0: s.y, a0: s.yaw, x1, y1, a1: b.yaw, t: 0, T: phase ? clamp(d / 7, 2, 4) : clamp(1 + 0.5 * Math.max(d / DOCK_RANGE, sw / Math.PI), 1, 1.5), bulge: b.slip >= 0 ? 0 : clamp(Math.abs(sin(sw)) * p.stemX * 0.9 + (sw > Math.PI / 2 ? p.stemX * 0.9 : 0) - Math.max(Math.abs(off), 0), 0, 12), nx: n * side, ny: -c * side, slip: b.slip, phase }
+    s.dock = { x0: s.x, y0: s.y, a0: s.yaw, x1, y1, a1: b.yaw, t: 0, T: phase ? clamp(d / 7, 2, 4) : clamp(1 + 0.5 * Math.max(d / DOCK_RANGE, sw / Math.PI), 1, 1.5), bulge: b.slip >= 0 ? 0 : off.bulge, nx: off.nx, ny: off.ny, slip: b.slip, phase }
   }
   /** would the eased move to a slip's mouth take her hull over more of a pier than it lies over now */
   private sweeps(s: Ship, x1: number, y1: number, a1: number) {
@@ -399,10 +419,7 @@ export class Fleet {
     d.t = Math.min(d.T, d.t + DT)
     const T = d.t / d.T
     if (d.phase) { const g = settle(T); s.x = d.x0 + (d.x1 - d.x0) * g; s.y = d.y0 + (d.y1 - d.y0) * g; s.yaw = wrap(d.a0 + wrap(d.a1 - d.a0) * out3(T * 2)) }
-    else {
-      const c = cos(d.a1), n = sin(d.a1), dx = d.x1 - d.x0, dy = d.y1 - d.y0, a = dx * c + dy * n, b = dx * n - dy * c, i = smooth(0.2, 1, T), o = out3(T), bu = d.bulge * sin(Math.PI * Math.min(T / 0.8, 1)) * (1 - i / 2)
-      s.x = d.x0 + c * a * o + n * b * i - d.nx * bu; s.y = d.y0 + n * a * o - c * b * i - d.ny * bu; s.yaw = wrap(d.a0 + wrap(d.a1 - d.a0) * out3(T / 0.75))
-    }
+    else { const at = this.glide(d, T); s.x = at.x; s.y = at.y; s.yaw = at.yaw }
     s.vx = (s.x - x) / DT; s.vy = (s.y - y) / DT; s.speed = hyp(s.vx, s.vy)
     if (T < 1) return
     if (d.slip >= 0 && !d.phase) {

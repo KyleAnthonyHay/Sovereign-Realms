@@ -155,8 +155,19 @@ export class Works {
     }
     const site = b.rally && u.kind === 'builder' ? w.siteAt(b.rally.x, b.rally.y, b.team) : null
     if (site) { w.give(u, { t: 'build', id: site.id }); return }
-    const to = b.rally ?? { x: b.hx + f.x * 5, y: b.hy + f.y * 5 }, room = u.r.siege ? 2.6 : 1, back = (Math.floor(n / 5) % 3) * 1.3 * room, side = ((n % 5) - 2) * 1.25 * room
-    w.move([u], to.x + f.x * back - f.y * side, to.y + f.y * back + f.x * side, false, false, face)
+    const to = b.rally ?? this.clearing(b, b.hx + f.x * 5, b.hy + f.y * 5), room = u.r.siege ? 2.6 : 1, back = (Math.floor(n / 5) % 3) * 1.3 * room, side = ((n % 5) - 2) * 1.25 * room
+    const x = to.x + f.x * back - f.y * side, y = to.y + f.y * back + f.x * side, at = b.rally ? { x, y } : this.clearing(b, x, y)
+    w.move([u], at.x, at.y, false, false, face)
+  }
+
+  /** the open ground nearest to a point before a building: on no other's plot, and on its own level (not at the foot of the cliff it stands on) */
+  private clearing(b: Building, x: number, y: number) {
+    const w = this.w, n = w.nav, reg = n.region[n.near(b.hx, b.hy, w.region)]
+    for (const rise of [2.5, 1e9]) for (let r = 0; r <= 25; r += 1.5) for (let k = 0, m = r ? Math.max(8, Math.round((2 * Math.PI * r) / 1.5)) : 1; k < m; k++) {
+      const a = (2 * Math.PI * k) / m, px = x + cos(a) * r, py = y + sin(a) * r, c = n.cell(px, py)
+      if (c >= 0 && n.free(c) && n.region[c] === reg && Math.abs(w.map.stand(px, py) - b.z) < rise && !w.buildings.some((q) => !q.dead && w.gapTo(q, px, py) < 1)) return { x: px, y: py }
+    }
+    return { x, y }
   }
 
   // ---------------------------------------------------------------- turned where it stands

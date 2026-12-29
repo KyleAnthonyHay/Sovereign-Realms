@@ -535,7 +535,7 @@ export class Game {
     })
     // (only for a lock this battle had itself: the last one's may be let go just after another was loaded)
     let had = false
-    on(document, 'pointerlockchange', () => { const was = had; had = document.pointerLockElement === cv; if (!was || document.pointerLockElement || !this.hero || this.paused || this.led.freed || !document.hasFocus()) return; if (!this.led.escape()) this.onPause() })
+    on(document, 'pointerlockchange', () => { const was = had; had = document.pointerLockElement === cv; if (!was || document.pointerLockElement || !this.hero || this.paused || this.led.freed || this.temple.asking || !document.hasFocus()) return; if (!this.led.escape()) this.onPause() })
     on(document, 'pointerleave', () => { this.mouse.in = false })
     on(window, 'pointerup', (e: PointerEvent) => {
       if (e.button === 0) this.keys.delete('hit')
@@ -752,15 +752,21 @@ export class Game {
     this.onBack(same)
   }
   private get w() { return this.world }
+  /** steps missed, as many as go into a frame, unseen */
+  private hurry() { const l = this.link, w = this.world, t = performance.now(); while (l.behind > 2 && performance.now() - t < 40) this.step(l.next()!, false); w.events.length = 0; this.view.changed(w); if (w.over >= 0) this.decided(w.over) }
+  /** the end is told once, also to one who was away when it came */
+  private decided(winner: number) { if (this.ended) return; this.ended = true; const won = winner === this.sides.home; if (this.hero) this.heroMode(false); this.sound.play(won ? 'victory' : 'defeat', 0.7); setTimeout(() => this.onOver(won), 1600) }
   frame(dt: number) {
     const w = this.world
     playPad(this, dt)
+    // (stopped by the host: nobody is waited for; one who came back meanwhile still runs up to where it stands)
+    if (this.paused) { this.stalled = 0; if (this.link.online && this.link.behind > 2) this.hurry() }
     if (!this.paused) {
       const link = this.link, late = link.behind, now = performance.now()
       this.led.before()
       // (a player who fell behind, or came back, runs the missed steps as fast as his machine can)
       if (this.back) { const b = this.back; while (link.behind && performance.now() - now < 60) this.step(link.next()!, false); w.events.length = 0; if (!link.behind) this.isBack(b); this.view.changed(w); this.eye.update(dt, innerWidth / innerHeight, null); return }
-      if (late > 25) { while (link.behind > 2 && performance.now() - now < 40) this.step(link.next()!, false); w.events.length = 0; this.view.changed(w) }
+      if (late > 25) this.hurry()
       this.acc = Math.min(this.acc + dt * this.speed * (late > 2 ? 1 + Math.min(1, (late - 2) * 0.12) : 1), 0.3)
       while (this.acc >= DT) { const g = link.next(); if (!g) { this.acc = DT; this.stalled ||= now; break } this.stalled = 0; this.acc -= DT; this.step(g, true) }
       if (!this.hero) this.steer(dt)
@@ -877,7 +883,7 @@ export class Game {
         case 'boarded': if (e.team === this.team) { this.note('Enemies are aboard your ship!', 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6) } break
         case 'captured': if (see(e.x, e.y)) S.at('ready', e.x, e.y, 0.8); break
         case 'beast': this.beast(e, see(e.x, e.y)); break
-        case 'over': if (!this.ended) { this.ended = true; const won = e.winner === this.sides.home; if (this.hero) this.heroMode(false); S.play(won ? 'victory' : 'defeat', 0.7); setTimeout(() => this.onOver(won), 1600) } break
+        case 'over': this.decided(e.winner); break
       }
     }
     w.events.length = 0

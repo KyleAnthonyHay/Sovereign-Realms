@@ -13,6 +13,8 @@ export class Tips {
     addEventListener('pointerdown', () => { this.hide(); clearTimeout(this.timer) }, { passive: true, capture: true })
     addEventListener('keydown', (e) => { if (e.code === 'AltLeft' || e.code === 'AltRight') { this.alt = true; if (this.on && ui.contains(this.on)) { e.preventDefault(); this.show() } } }, true)
     addEventListener('keyup', (e) => { if (e.code === 'AltLeft' || e.code === 'AltRight') this.alt = false }, true); addEventListener('blur', () => { this.alt = false; this.hide() })
+    // (the pointer is gone: into the hero's eyes)
+    document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) this.over(null) })
     // (what a card says may change while it is up, and its button may be gone)
     setInterval(() => { if (this.root.hidden || !this.on) return; if (!this.on.isConnected || !this.on.offsetParent) { this.on = null; this.hide() } else { this.take(this.on); if (this.on.dataset.tip !== this.text) this.show() } }, 250)
   }
