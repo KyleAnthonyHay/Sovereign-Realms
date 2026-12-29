@@ -316,7 +316,7 @@ export class Lead {
     if ((drawing || eye.first && k.kind === 'spy') && !(n > 0 && this.pull <= 0)) { this.pull = Math.min(1, Math.max(0, this.pull - 0.25 * n)); W.n = 0; return }
     // one notch past the nearest is through his eyes, one notch back is behind him again
     if (eye.first) { if (!drawing && (W.n = Math.max(0, W.n + n)) >= turn) { W.n = 0; this.eyes(false, true) } return }
-    if (n < 0 && eye.hz <= 0.001) { if (!drawing && (W.n += n) <= -turn) { W.n = 0; this.eyes(true) } return }
+    if (n < 0 && eye.nearest) { if (!drawing && (W.n += n) <= -turn) { W.n = 0; this.eyes(true) } return }
     W.n = 0; eye.zoom(n)
   }
 

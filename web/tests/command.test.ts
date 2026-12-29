@@ -70,7 +70,7 @@ test('guards stand round their ward, go for a foe within reach of it only, and c
 })
 
 test('follow me: they keep behind the king wherever he goes, and stop when told', () => {
-  const { w, o, run, men } = start(), king = men[0], us = men.slice(1), [x, y] = far(w, king.x, king.y, 60)
+  const { w, o, run, men } = start(), king = men[0], us = men.slice(1), [x, y] = far(w, king.x, king.y, 50)
   o.apply(0, 1, { c: 'follow', id: king.id, u: us.map((u) => u.id) })
   o.apply(0, 1, { c: 'move', u: [king.id], x, y, w: 1 })
   let worst = 0

@@ -229,13 +229,14 @@ export class World {
     map.meta.teams.forEach((t, team) => {
       this.addBuilding('castle', team, t.castle[0], t.castle[1], (t.yaw * Math.PI) / 180, true)
       for (const b of t.buildings) this.addBuilding(b.m === 'SM_WatchTower' ? 'tower' : 'farm', team, b.p[0], b.p[1], (b.y * Math.PI) / 180, true, b.m)
-      const f = atan2(t.rally[1] - t.castle[1], t.rally[0] - t.castle[0]), side = [-sin(f), cos(f)], fwd = [cos(f), sin(f)]
+      // (King David on the side's own mark, the army 3.2 m before him in rows of three, the way the Temple's door looks, the Builder
+      // beside him: UVLBattle::OnWorldBeginPlay)
+      const f = (t.yaw / 180 - 0.5) * Math.PI, side = [sin(f), -cos(f)], fwd = [cos(f), sin(f)]
       const put = (k: UnitKind, a: number, b: number) => { const u = this.spawn(k, team, t.start[0] + fwd[0] * a + side[0] * b, t.start[1] + fwd[1] * a + side[1] * b); u.yaw = u.pyaw = f; return u }
       if (this.mode === 'max') return
-      if (this.heroes[team]) put('king', 5, 0)
-      for (let i = 0; i < RULES.swordsmen; i++) put('swordsman', 2, (i - 2) * 1.6)
-      for (let i = 0; i < RULES.archers; i++) put('archer', -0.5, (i - 1) * 1.8)
-      for (let i = 0; i < RULES.builders; i++) put('builder', -2.5, 3 + i * 1.6)
+      if (this.heroes[team]) put('king', 0, 0)
+      for (let i = 0; i < RULES.swordsmen + RULES.archers; i++) put(i < RULES.swordsmen ? 'swordsman' : 'archer', 3.2 + Math.floor(i / 3) * 1.4, (i % 3 - 1) * 1.4)
+      for (let i = 0; i < RULES.builders; i++) put('builder', 0, 3.8 + i * 1.3)
       this.realms[team].gold = RULES.gold; this.realms[team].food = RULES.food
     })
     this.fleet = new Fleet(this)

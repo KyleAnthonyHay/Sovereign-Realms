@@ -29,7 +29,7 @@ test('fighters sent at a practice dummy strike it on and on, each from a place o
 })
 test('bows shoot at it from their reach and their arrows stick in it; an engine throws at it; anyone may, but no Builder', () => {
   const { w, b, seen, run, at, act } = yard()
-  const a = near(w, 'archer', 1, at[0] + 14, at[1] + 14), c = near(w, 'catapult', 0, at[0] - 20, at[1] - 20), m = near(w, 'builder', 0, at[0] + 8, at[1])
+  const a = near(w, 'archer', 1, at[0] - 14, at[1] - 14), c = near(w, 'catapult', 0, at[0] - 20, at[1] - 20), m = near(w, 'builder', 0, at[0] + 8, at[1])
   act({ c: 'dummy', u: [a.id], b: b.id, i: 0 }, 1); act({ c: 'dummy', u: [c.id, m.id], b: b.id, i: 0 }); assert.equal(m.order.t, 'idle')
   a.hp = 1e6; a.r = { ...a.r, hp: 1e6 }; run(20)
   assert.ok(seen.some((e) => e.e === 'arrowWood' && e.kind === 'dummy'), 'an arrow in it'); assert.ok(seen.some((e) => e.e === 'boom'), 'a stone by it')
