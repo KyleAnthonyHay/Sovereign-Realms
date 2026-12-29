@@ -6,17 +6,17 @@ import { Lines, WALL } from '../sim/line.ts'
 import type { Day } from './day.ts'
 import type { Fx } from './fx.ts'
 import type { Lamps } from './lamps.ts'
-import type { Loose } from './loose.ts'
+import { PIECES } from './coals.ts'
 
 /** what a Catapult Tower throws, against a catapult's shot */
 export const BIG = 3
 /** pieces of a boulder and of a shot, how many in the air at once, seconds they burn (.8 to 1.2 of it), the last of it in which they burn away */
 const COUNT = [6, 11], MOST = 48, SECONDS = 2.6, FADE = 0.7, FALL = 15
-/** the model (P_Stone) is .48 m across: a lump of the boulder, one of the shot's */
-const SIZE = [0.4, 0.9], HALF = 0.2
+/** the shot and the boulder, metres across; a piece's half against that */
+const SIZE = [0.42 * 1.33, 1.33], HALF = 0.12
 /** a flash: up in so many seconds, down by half in a ninth of one */
 const RISE = 0.045, DOWN = 0.16
-interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; q: [number, number, number, number]; ax: number; az: number; spin: number; s: number; r: number; t: number; T: number; hops: number; rest: boolean; flame: number; seed: number }
+interface Bit { kind: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; q: [number, number, number, number]; ax: number; az: number; spin: number; s: number; r: number; t: number; T: number; hops: number; rest: boolean; flame: number; seed: number }
 const rnd = Math.random, between = (a: number, b: number) => a + rnd() * (b - a)
 
 export class Bursts {
@@ -33,16 +33,16 @@ export class Bursts {
       // all round, each its own share of up: most of them low and wide, a few high; and on with the shot
       const a = from + ((i + rnd() * 0.8) * 6.283) / n, sx = Math.cos(a), sz = Math.sin(a), lift = rnd() ** 2, out = 1 - 0.6 * lift, up = 0.45 + 1.1 * lift, v = (between(4.2, 9.8) * soft) / Math.hypot(out, up), on = (between(1.4, 4.6) * soft) / l
       const s = SIZE[k] * between(1, 1.35), r = HALF * s, h = rnd() * 3.14, ux = rnd() - 0.5, uy = rnd() - 0.5, uz = rnd() - 0.5, ul = Math.sin(h) / (Math.hypot(ux, uy, uz) || 1)
-      this.bits.push({ x: x + sx * 0.2 * (big ? 1 : 0.42), y: y + r + 0.12, z: z + sz * 0.2 * (big ? 1 : 0.42), vx: sx * out * v + wx * on, vy: up * v, vz: sz * out * v + wz * on, q: [ux * ul, uy * ul, uz * ul, Math.cos(h)], ax: sz, az: -sx, spin: between(4.5, 11.2), s, r, t: 0, T: SECONDS * between(0.8, 1.2), hops: 0, rest: false, flame: i < (big ? 3 : 1) ? (big ? 0.9 : 0.5) : 0, seed: rnd() })
+      this.bits.push({ kind: i % PIECES, x: x + sx * 0.2 * (big ? 1 : 0.42), y: y + r + 0.12, z: z + sz * 0.2 * (big ? 1 : 0.42), vx: sx * out * v + wx * on, vy: up * v, vz: sz * out * v + wz * on, q: [ux * ul, uy * ul, uz * ul, Math.cos(h)], ax: sz, az: -sx, spin: between(4.5, 11.2), s, r, t: 0, T: SECONDS * between(0.8, 1.2), hops: 0, rest: false, flame: i < (big ? 3 : 1) ? (big ? 0.9 : 0.5) : 0, seed: rnd() })
     }
   }
-  update(world: World, L: Loose, lamps: Lamps, fx: Fx, day: Day, fog: boolean, dt: number) {
+  update(world: World, lamps: Lamps, fx: Fx, day: Day, fog: boolean, dt: number) {
     for (let i = this.flashes.length - 1; i >= 0; i--) {
       const f = this.flashes[i]; f.t += dt
       if (f.t > 0.9) { this.flashes.splice(i, 1); continue }
       // (the flash itself, and under it the ball of fire's own light, which lasts as long as the ball)
       const k = f.t < RISE ? f.t / RISE : Math.exp(-(f.t - RISE) / DOWN), fire = Math.max(0, 1 - f.t / (f.big ? 0.9 : 0.6)), dark = 0.55 + 0.45 * day.dark
-      lamps.light(f.x, f.y, f.z, 4.2 * k * dark * (f.big ? 1 : 0.45) + (f.big ? 1.5 : 0.5) * fire * (0.2 + 0.8 * day.dark), f.big ? 32 : 22, 0.5)
+      lamps.light(f.x, f.y, f.z, 7.5 * k * dark * (f.big ? 1 : 0.45) + (f.big ? 1.5 : 0.5) * fire * (0.2 + 0.8 * day.dark), f.big ? 32 : 22, 0.5)
     }
     if (!this.bits.length) return
     if (this.of !== world) { this.of = world; this.lines = new Lines(world) }
@@ -74,7 +74,7 @@ export class Bursts {
       }
       const left = Math.min(1, (b.T - b.t) / FADE)
       if (fog && !world.spots1(ME.team, b.x, -b.z)) continue
-      L.put('P_Stone', 0, b.x, b.y - b.r * 0.6 * (1 - left), b.z, 0, b.s * Math.sqrt(left)).turned(b.q[0], b.q[1], b.q[2], b.q[3])
+      fx.coals.put(b.kind, b.x, b.y - b.r * 0.6 * (1 - left), b.z, b.s * Math.sqrt(left), b.q[0], b.q[1], b.q[2], b.q[3])
       if (b.flame && left >= 1) { lamps.flame(b.x, b.y + b.r * 0.5, b.z, b.flame, b.seed); if (rnd() < dt * 10) fx.ember(b.x, b.y, b.z) }
     }
   }

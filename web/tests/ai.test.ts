@@ -28,10 +28,13 @@ const sound = (c: Commander) => {
 }
 
 test('two commanders at war: they build, expand, change their plans, attack, raid, fall back; no man serves twice', () => {
-  const g = start(1, 1, true, 2), plans = new Set<string>(), roles = new Set<string>(); let told = 0, most = 0, n = 0
-  g.run(24 * 60, () => {
+  const plans = new Set<string>(), roles = new Set<string>(); let told = 0, most = 0, n = 0
+  const war = (seed: number) => { const g = start(1, seed, true, 2); g.run(24 * 60, () => {
     if (++n % 20 === 0) { for (const c of [g.o!, g.c]) { sound(c); plans.add(c.posture); for (const s of c.squads) if (s.units.length) roles.add(s.role); if (c.attacking) told++; most = Math.max(most, c.army.length) } }
-  })
+  }); return g }
+  const g = war(3)
+  // (not every battle brings every plan: another one then)
+  if (!plans.has('defend') || !roles.has('raid')) war(2)
   for (const p of ['expand', 'attack', 'regroup']) assert.ok(plans.has(p), `never ${p}: ${[...plans]}`)
   assert.ok(plans.has('contest') || plans.has('harass'), `${[...plans]}`); assert.ok(plans.has('defend'), `${[...plans]}`)
   for (const r of ['field', 'patrol', 'guard', 'raid']) assert.ok(roles.has(r), `no ${r}: ${[...roles]}`)

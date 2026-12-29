@@ -2,14 +2,15 @@
 import { ME } from '../core/me.ts'
 import * as THREE from 'three'
 import type { World } from '../sim/world.ts'
+import { Coals, PIECES } from './coals.ts'
 import { Batches, type Models } from './models.ts'
 import { material } from './shade.ts'
 import { Streaks, Trails } from './streaks.ts'
 
 const MAX = 1400
-/** the arrow's model points this much upwards by itself */
 /** a longbow's arrow against a bow's */
 const LONG = 1.2
+/** the arrow's model points this much upwards by itself */
 const LIE = 0.434
 const VS = /* glsl */ `
 attribute vec3 position2; attribute vec4 iP; attribute vec4 iQ; attribute vec4 iC;
@@ -68,8 +69,10 @@ export class Fx {
   private arcA: THREE.InstancedBufferAttribute
   private arcB: THREE.InstancedBufferAttribute
   amount = 1
+  /** what glows in burning shot, and its pieces */
+  readonly coals: Coals
   constructor(models: Models, scene: THREE.Scene) {
-    this.shots = new Batches(models, scene); this.streaks = new Streaks(scene); this.trails = new Trails(scene)
+    this.coals = new Coals(scene); this.shots = new Batches(models, scene); this.streaks = new Streaks(scene); this.trails = new Trails(scene)
     const make = (blend: THREE.Blending) => {
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3])
       const iP = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage)
@@ -200,7 +203,7 @@ export class Fx {
           const pitch = Math.atan2(s.z1 - s.z0 + 4 * s.arc * (1 - 2 * t), Math.hypot(s.x1 - s.x0, s.y1 - s.y0))
           this.shots.get('P_Arrow', 0).add(x, z, -y, yaw, 1.9 * (world.unit(s.from)?.kind === 'longbowman' ? LONG : 1), s.team === ME.team ? 0 : 1, 1, pitch - LIE)
         } else if (s.kind === 'ball') this.shots.get('P_Ball', 0).add(x, z, -y, yaw, 1, 2, 1, 0)
-        else { const big = world.building(s.from) ? 3 : 1, q = Math.sqrt(big); this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, big > 1 ? 2.77 : 0.875, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 34 * this.amount) this.p(x + this.r(0.12 * big), z + this.r(0.12 * big), -y + this.r(0.12 * big), { s: 0.8 * q, ds: -0.9 * q, vy: 0.7, r: this.r(0.3), c: [1, 0.5, 0.12], k: 3, T: 0.3 + Math.random() * 0.25, a: 0.9 }); if (Math.random() < dt * 20 * this.amount) this.p(x, z, -y, { s: 0.45 * q, ds: 0.9, vy: 0.5, c: [0.2, 0.19, 0.18], k: 1, T: 1.1 + Math.random() * 0.7, a: 0.3, dr: this.r(0.4) }) }
+        else { const big = world.building(s.from) ? 3 : 1, q = Math.sqrt(big); this.coals.put(PIECES, x, z, -y, big > 1 ? 1.74 : 0.55, 0, Math.sin(yaw / 2 + t * 2.5), 0, Math.cos(yaw / 2 + t * 2.5)); this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, big > 1 ? 2.77 : 0.875, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 34 * this.amount) this.p(x + this.r(0.12 * big), z + this.r(0.12 * big), -y + this.r(0.12 * big), { s: 0.8 * q, ds: -0.9 * q, vy: 0.7, r: this.r(0.3), c: [1, 0.5, 0.12], k: 3, T: 0.3 + Math.random() * 0.25, a: 0.9 }); if (Math.random() < dt * 20 * this.amount) this.p(x, z, -y, { s: 0.45 * q, ds: 0.9, vy: 0.5, c: [0.2, 0.19, 0.18], k: 1, T: 1.1 + Math.random() * 0.7, a: 0.3, dr: this.r(0.4) }) }
       }
       for (let i = this.stuck.length - 1; i >= 0; i--) {
         const a = this.stuck[i]; a.t += dt
@@ -224,6 +227,7 @@ export class Fx {
       this.shots.done()
       this.hadShots = world.shots.length > 0 || this.stuck.length > 0
     }
+    this.coals.done()
     this.streaks.update(dt)
     if (this.arcs.length || this.arcMesh.visible) {
       let n = 0

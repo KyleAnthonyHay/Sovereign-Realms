@@ -118,7 +118,7 @@ export class Life {
       if (b.done && b.kind !== 'mine' && (hp < 0.66 || st?.lit.length) && d < 400 && burning < 14) { burning++; this.burn(b, st, hp, now && d < R + 140, dt) } else if (st && hp >= 0.66) this.burns.delete(b.id)
     }
     if (this.burns.size > 40) for (const id of this.burns.keys()) if (!world.buildings.some((b) => b.id === id)) this.burns.delete(id)
-    this.wreckage(dt, cp); this.bursts.update(world, L, this.lamps, fx, this.day, fog, dt)
+    this.wreckage(dt, cp); this.bursts.update(world, this.lamps, fx, this.day, fog, dt)
     for (let i = this.chars.length - 1; i >= 0; i--) { const p = this.chars[i]; p.t += dt; p.hold! -= dt; p.out = p.hold! > 0 ? -1 : -p.hold!; if (p.out > 1.5) this.chars.splice(i, 1); else this.near.push(p) }
     // the nearest scorch marks, for the walls' own shader
     const near = this.near, U = G.uScorch.value

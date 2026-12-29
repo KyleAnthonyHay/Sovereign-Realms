@@ -93,7 +93,7 @@ export class Lines {
       const f = i / n, px = x + (tx - x) * f, py = y + (ty - y) * f, pz = z + (tz - z) * f + 4 * arc * f * (1 - f)
       if (b && w.gapTo(b, px, py) <= 0) return true
       const m = this.at(px, py, pz, LINE.thick)
-      if (m) return (m === WALL && this.house!.id === mark) || hyp(px - tx, py - ty, pz - tz) <= LINE.slack
+      if (m) return (m === WALL && this.house!.id === mark) || hyp(px - tx, py - ty, pz - tz) <= (m === GROUND ? 2.5 * LINE.slack : LINE.slack)      // (a flat shot at a spot grazes the ground before it)
     }
     return true
   }
@@ -126,6 +126,8 @@ export class Lines {
   private face(b: Building, x: number, y: number, P: [number, number, number]) {
     const h = this.w.half(b), c = cos(b.yaw), s = sin(b.yaw), dx = x - b.cx, dy = y - b.cy, u = dx * c + dy * s, v = -dx * s + dy * c, a = Math.max(-h.hw, Math.min(h.hw, u)), d = Math.max(-h.hd, Math.min(h.hd, v)), l = hyp(a, d) || 1, k = Math.max(0, 1 - 0.6 / l)
     P[0] = b.cx + (a * c - d * s) * k; P[1] = b.cy + (a * s + d * c) * k
+    // (a field or a yard on this side: at its rails and its ground, not through the air over it)
+    P[2] = Math.min(P[2], b.z + Math.max(0.5, this.top(b, P[0], P[1])))
   }
   /** the archer on a tower that is nearest */
   private guardOf(b: Building, x: number, y: number) { let g = -1, bd = 1e9; for (let i = 0; i < b.guards.length; i++) { const p = this.w.guardAt(b, i), d = hyp(p.x - x, p.y - y); if (d < bd - 1e-6) { bd = d; g = i } } return g }
