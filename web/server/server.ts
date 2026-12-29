@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { WebSocketServer } from 'ws'
+import { AT, MOST, post, type Note } from '../src/net/mailbox.ts'
 import { Rooms, TURN_MS } from '../src/net/rooms.ts'
 
 const PORT = +(process.env.PORT ?? 8787), DIST = path.resolve(import.meta.dirname, '../dist')
@@ -15,9 +16,24 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.j
 const COMPRESS = new Set(['.html', '.js', '.css', '.json'])
 const compressedCache = new Map<string, { mtime: number; br: Buffer; gz: Buffer }>()
 
+// Matches by code: this server keeps the rooms itself. ROOMS=0 makes it as the website is, which has only the box where the games
+// find each other (site/route.ts): each match then runs on its host's computer.
+const ROOMS = process.env.ROOMS !== '0', notes = new Map<string, Note>()
+const held = { get: async (id: string) => notes.get(id), set: async (id: string, n: Note) => { notes.set(id, n) }, delete: async (id: string) => { notes.delete(id) } }
+setInterval(() => { const now = Date.now(); for (const [id, n] of notes) if (n.until < now) notes.delete(id) }, 30_000).unref()
+function box(q: http.IncomingMessage, r: http.ServerResponse) {
+  const say = (n: number, t = '') => { r.writeHead(n, { 'content-type': 'text/plain', 'cache-control': 'no-store' }).end(t) }
+  if (q.method === 'GET') { say(200, ROOMS ? 'rooms' : 'codes'); return }
+  if (q.method !== 'POST' || q.headers['content-type'] !== 'application/json' || notes.size > 5000) { say(403); return }
+  let t = ''
+  q.setEncoding('utf8'); q.on('data', (c: string) => { t += c; if (t.length > MOST) { say(413); q.destroy() } })
+  q.on('end', () => { let m: unknown; try { m = JSON.parse(t) } catch { say(400); return } void post(m, held).then(([n, a]) => say(n, a)) })
+}
+
 const web = http.createServer((q, r) => {
   let p: string
   try { p = decodeURIComponent(new URL(q.url ?? '/', 'http://x').pathname) } catch { r.writeHead(400).end(); return }
+  if (p === AT) { box(q, r); return }
   if (q.method !== 'GET' && q.method !== 'HEAD') { r.writeHead(405).end(); return }
   const f = path.join(DIST, p === '/' ? 'index.html' : p)
   if (!f.startsWith(DIST + path.sep)) { r.writeHead(403).end(); return }
@@ -80,7 +96,7 @@ const lengths = () => (songs ??= (() => { try { return (JSON.parse(fs.readFileSy
 // (the rooms themselves are src/net/rooms.ts: a player's own page can keep one too)
 const rooms = new Rooms({ songs: lengths, near: homes().map((a) => `http://${a}:${PORT}`)[0], missed: +(process.env.MISSED ?? 1200), warn: (t) => console.warn(t) })
 setInterval(() => rooms.beat(), TURN_MS)
-const wss = new WebSocketServer({ server: web, path: '/ws', maxPayload: 64 * 1024 })
+const wss = new WebSocketServer(ROOMS ? { server: web, path: '/ws', maxPayload: 64 * 1024 } : { noServer: true })
 wss.on('connection', (ws) => {
   const ears = rooms.meet({ send: (m) => ws.send(m), get open() { return ws.readyState === 1 }, close: () => ws.close() })
   ws.on('error', () => {})

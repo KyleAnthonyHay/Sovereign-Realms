@@ -63,11 +63,13 @@ type FromRoom =
   | { t: 'pause'; on: boolean; by: string } | { t: 'left' | 'back'; name: string; id: number; left?: boolean } | { t: 'apart' } | { t: 'no'; why: string } | { t: 'pong'; at: number } | { t: 'song'; n: number; ago: number }
 
 /** what a Room speaks through: a socket to the server, or a line to a host's own page (src/net/direct.ts) */
-export interface Line { readyState: number; binaryType: string; onopen: (() => void) | null; onmessage: ((e: { data: unknown }) => void) | null; onclose: (() => void) | null; send(m: string | Uint8Array): void; close(): void }
+export interface Line { readyState: number; binaryType: string; onopen: (() => void) | null; onmessage: ((e: { data: unknown }) => void) | null; onclose: (() => void) | null; /** why it ended, for the player */ why?: string; send(m: string | Uint8Array): void; close(): void }
 /** a room on the server or on a host's page: orders go up, turns come down */
 export class Room implements Link {
   /** by the server; or without: this page is the host itself, or joined straight to it */
   readonly way: 'server' | 'host' | 'guest'
+  /** its code brings one in, and back; else only an invite does */
+  readonly coded: boolean
   me = 0; readonly online = true
   lobby: Lobby | null = null
   ping = 0
@@ -83,7 +85,7 @@ export class Room implements Link {
   private out: Cmd[] = []
   private closed = false
   private tries = 0
-  private url: string | (() => Line)
+  private url: string | ((back: boolean) => Line)
   /** the state that is coming in, and whether to do without: then the battle is run again from its beginning */
   private coming: { setup: Setup; meta: Meta; parts: Uint8Array[]; got: number } | null = null
   private plain = false
@@ -106,19 +108,21 @@ export class Room implements Link {
   /** the code he asked for */
   private sought: string
 
-  constructor(url: string | (() => Line), hello: { t: 'make'; name: string } | { t: 'join'; name: string; code: string; key?: string } | { t: 'again'; code: string; key: string }) {
+  constructor(url: string | ((back: boolean) => Line), hello: { t: 'make'; name: string } | { t: 'join'; name: string; code: string; key?: string } | { t: 'again'; code: string; key: string }, coded = false) {
+    this.coded = coded || typeof url === 'string'
     this.sought = 'code' in hello ? hello.code : ''; this.url = url; this.way = typeof url === 'string' ? 'server' : hello.t === 'make' ? 'host' : 'guest'; this.ws = this.open(hello)
     this.timer = setInterval(() => { this.tell({ t: 'ping', at: performance.now() }) }, 2000)
   }
-  private open(hello: object) {
-    const ws = typeof this.url === 'string' ? new WebSocket(this.url) as unknown as Line : this.url(); ws.binaryType = 'arraybuffer'; this.coming = null
+  private open(hello: { t: string; [k: string]: unknown }) {
+    const ws = typeof this.url === 'string' ? new WebSocket(this.url) as unknown as Line : this.url(hello.t === 'again'); ws.binaryType = 'arraybuffer'; this.coming = null
     ws.onopen = () => { this.tries = 0; ws.send(JSON.stringify({ ...hello, v: VERSION, ...(this.plain ? { plain: true } : {}) })) }
     ws.onmessage = (e) => { if (typeof e.data === 'string') this.hear(JSON.parse(e.data) as FromRoom); else this.part(new Uint8Array(e.data as ArrayBuffer)) }
     ws.onclose = () => {
       if (this.closed) return
-      if (this.way !== 'server') { this.closed = true; clearInterval(this.timer); this.onGone('The connection to the host is lost: ask for a new invite to come back'); return }
-      const k = seat()
-      if (this.code && k && this.tries++ < 20) { this.onNote('Connection lost, trying again', true); setTimeout(() => { if (!this.closed) this.ws = this.open({ t: 'again', ...k, have: this.got }) }, Math.min(4000, 500 * this.tries)) } else { this.closed = true; clearInterval(this.timer); this.onGone(this.got ? 'The connection to the match was lost: REJOIN takes you back to your side' : 'No game server answered') }
+      if (!this.coded || this.way === 'host') { this.closed = true; clearInterval(this.timer); this.onGone('The connection to the host is lost: ask for a new invite to come back'); return }
+      // (a line that looks for the host by the code has looked for long already)
+      const k = seat(), most = this.way !== 'guest' ? 20 : ws.why ? 0 : 4
+      if (this.code && k && this.tries++ < most) { this.onNote('Connection lost, trying again', true); setTimeout(() => { if (!this.closed) this.ws = this.open({ t: 'again', ...k, have: this.got }) }, Math.min(4000, 500 * this.tries)) } else { this.closed = true; clearInterval(this.timer); this.onGone(this.got ? this.way === 'guest' ? 'The host\'s game does not answer: REJOIN takes you back to your side if it is still open' : 'The connection to the match was lost: REJOIN takes you back to your side' : ws.why || 'No game server answered') }
     }
     // (a line to a host's page stands before it is handed over)
     if (ws.readyState === 1) queueMicrotask(() => ws.onopen?.())
@@ -169,7 +173,7 @@ export class Room implements Link {
     }
   }
   /** his place, to come back to (a host's own page takes the match with it: there is nothing to come back to) */
-  private keep(code: string, key: string) { if (this.way !== 'host') keepSeat(code, key, this.way === 'guest') }
+  private keep(code: string, key: string) { if (this.way !== 'host') keepSeat(code, key, !this.coded) }
   /** between two there is only one other */
   who(name: string) { return this.many ? name : 'The other player' }
   many = false

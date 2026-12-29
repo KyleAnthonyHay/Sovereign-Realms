@@ -14,7 +14,7 @@ export class NetBanner {
     if (key === this.key) return !this.root.hidden
     this.key = key; const all = r.many ? 'For all players' : 'For both players', one = gone[0], out: HTMLElement[] = []
     if (paused && !over) out.push(...(host ? [h('b', null, 'THE MATCH IS PAUSED'), h('span', null, `${all}  ·  Esc: menu (Resume the match)`)] : [h('b', null, 'Host paused the game'), h('span', null, 'The match goes on when the host resumes it  ·  Esc: menu')]))
-    if (one) out.push(h('b.red', null, `${r.many ? gone.map((a) => a.name).join(', ').toUpperCase() : 'THE OTHER PLAYER'} ${r.many && gone.length > 1 ? 'HAVE' : 'HAS'} ${one.left ? 'LEFT THE MATCH' : 'DISCONNECTED'}`), h('span', null, r.way === 'server' ? `They can rejoin with the code ${r.code} (Multiplayer > Join)` : host ? 'They can rejoin by a new invite: Esc, Invite back' : 'They can rejoin by a new invite of the host'), h('span.soft', null, `Their side stands as it is until they come back${paused ? '' : `  ·  The match goes on  ·  Esc: menu${host ? ' (pause it there)' : ''}`}`))
+    if (one) out.push(h('b.red', null, `${r.many ? gone.map((a) => a.name).join(', ').toUpperCase() : 'THE OTHER PLAYER'} ${r.many && gone.length > 1 ? 'HAVE' : 'HAS'} ${one.left ? 'LEFT THE MATCH' : 'DISCONNECTED'}`), h('span', null, r.coded ? `They can rejoin with the code ${r.code} (Multiplayer > Join)` : host ? 'They can rejoin by a new invite: Esc, Invite back' : 'They can rejoin by a new invite of the host'), h('span.soft', null, `Their side stands as it is until they come back${paused ? '' : `  ·  The match goes on  ·  Esc: menu${host ? ' (pause it there)' : ''}`}`))
     this.root.replaceChildren(...out); this.root.hidden = !out.length; return !!out.length
   }
 }

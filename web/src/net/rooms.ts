@@ -51,6 +51,14 @@ export class Rooms {
   private code(): string { const c = Array.from({ length: CODE }, () => LETTERS[dice(LETTERS.length)]).join(''); return this.rooms.has(c) ? this.code() : c }
   private lobby(r: Room) { for (const s of r.seats) say(s, { t: 'lobby', key: s.key, lobby: { code: r.code, players: people(r), difficulty: r.difficulty, mode: r.mode, fog: r.fog, random: r.random, map: r.map, started: r.started, you: s.id, near: this.set.near } }) }
 
+  /** a host's page has one room: its code while somebody may still sit down, or come back to his place */
+  get free(): { code: string; fresh: boolean } | null {
+    for (const r of this.rooms.values()) return (r.started ? r.seats.some((s) => !s.ws) : r.seats.length < SEATS) ? { code: r.code, fresh: !r.started && r.seats.length === 1 } : null
+    return null
+  }
+  /** its code is another match's as well: a new one */
+  recode() { for (const r of [...this.rooms.values()]) { this.rooms.delete(r.code); r.code = this.code(); this.rooms.set(r.code, r); this.lobby(r) } }
+
   /** the next turn of every room; to be called every TURN_MS */
   beat() {
     if (++this.beats % 10 === 0) for (const p of this.purses) p.left = Math.min(200, p.left + 60)

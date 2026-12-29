@@ -18,6 +18,7 @@ import { RUNGS, Smart } from './render/smart.ts'
 import { View, type Quality } from './render/view.ts'
 import { World } from './sim/world.ts'
 import { apart, app, canInstall, canQuit, canSize, desktop, install, quitGame, size, sizeTo, stepSize, windowSizes } from './ui/app.ts'
+import { Seeker, announce, canMeet, found, type Beacon } from './net/meet.ts'
 import { inviteSheet, replySheet } from './ui/direct.ts'
 import { I, asset, clock, copied, h, icon } from './ui/dom.ts'
 import { Hud } from './ui/hud.ts'
@@ -160,16 +161,24 @@ async function begin() {
     const last = lastSeat(), who = field(name, 'Your name', 18), at = field(code || (last?.direct ? '' : last?.code) || '', 'Code', 12000); at.classList.add('code')
     const keep = () => { name = who.value.trim() || 'Player'; try { localStorage.setItem('sr-name', name) } catch { /* fine */ } return name }
     const bad = h('p.bad', { hidden: !why }, why ?? '')
-    const join = () => { const raw = at.value.trim().toUpperCase(), c = tidy(raw); if (kindOf(raw)) reply(raw, keep()); else if (c.length === 6) enter(new Room(serverUrl(), { t: 'join', name: keep(), code: c, ...(last?.code === c ? { key: last.key } : {}) }), c); else { bad.textContent = 'A match code is 6 letters and digits, like K7QM2X; an invite begins with SRINVITE'; bad.hidden = false; at.focus() } }
+    const join = () => { const raw = at.value.trim().toUpperCase(), c = tidy(raw); if (kindOf(raw)) reply(raw, keep()); else if (c.length === 6) enter(new Room(to(c, last?.code === c), { t: 'join', name: keep(), code: c, ...(last?.code === c ? { key: last.key } : {}) }, true), c); else { bad.textContent = 'A match code is 6 letters and digits, like K7QM2X; an invite begins with SRINVITE'; bad.hidden = false; at.focus() } }
     const go = big('Join', join), say = () => { go.textContent = last && tidy(at.value) === last.code ? 'Rejoin' : 'Join' }; say(); at.addEventListener('input', () => { say(); if (kindOf(at.value) === 'invite') join() })
     at.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.stopPropagation(); join() } })
-    const online = big('Host a match', () => enter(new Room(serverUrl(), { t: 'make', name: keep() })), '.go'); online.dataset.enter = '1'
+    const online = big('Host a match', () => host(keep()), '.go'); online.dataset.enter = '1'
     open(veil([h('div.sheet.panel', null, h('h2', null, 'Multiplayer'), bad, h('div.lab', null, 'Name'), who, h('div.lab', null, canDirect() ? 'Join a match: its code, or an invite you were sent' : 'Join a match: its code'), h('div.row', null, at, go), last ? h('p.kept1', null, last.direct ? 'You left a match under way: ask its host for a new invite, and it takes you back to your side' : 'You left a match under way: REJOIN takes you back to your side') : null, h('div.lab', null, 'Or host one and share its code: map, sides, mode and fog are chosen in the room'), h('div.hintline', { style: 'margin-bottom:10px' }, `This game: version ${VERSION}. All players need the same build.`), h('div.foot', { style: 'margin-top:0' }, online, canDirect() ? big('Host on this network', () => direct(keep()), '.go') : null),
       canDirect() ? h('div.hintline', null, 'On this network: your own game is the host, with no server in between, and friends are joined by an invite you send them.') : null, h('div.foot', { style: 'margin-top:14px' }, big('Back', title)))]), title)
   }
   let stopped = false
-  // ---- without the server: this page keeps the room (src/net/direct.ts)
-  let hearth: Hearth | null = null, inviting = false
+  // ---- without the server: this page keeps the room (src/net/direct.ts), found by its code (src/net/meet.ts) or by invites
+  let hearth: Hearth | null = null, inviting = false, beacon: Beacon | null = null, site: Awaited<typeof found> = ''
+  const known = found.then((s) => { site = import.meta.env.VITE_SERVER ? 'rooms' : s })
+  /** the line to the match with that code: through the site's own rooms, or straight to its host */
+  const to = (code: string, back: boolean) => site === 'codes' && canMeet() ? (again: boolean) => new Seeker(code, back || again) : serverUrl()
+  const host = (n: string) => {
+    if (site !== 'codes' || !canMeet()) { enter(new Room(serverUrl(), { t: 'make', name: n })); return }
+    const own = hearth = new Hearth(() => sound.music.songs.map((x) => x.s)); inviting = false
+    beacon = announce(own, () => { if (room?.lobby && room.way === 'host') lobby(room.lobby) }); enter(new Room(() => own.own(), { t: 'make', name: n }, true))
+  }
   const direct = (n: string) => { const own = hearth = new Hearth(() => sound.music.songs.map((x) => x.s)); inviting = false; enter(new Room(() => own.own(), { t: 'make', name: n })) }
   const invite = (back: () => void) => {
     const r = room, own = hearth; if (!r || !own) return
@@ -209,14 +218,15 @@ async function begin() {
   }
   const lobby = (l: Lobby) => {
     if (game || inviting) return
-    const by = room?.way ?? 'server', me = l.players.find((p) => p.id === l.you)!, boss = me.host, here = /^(localhost|127\.|\[::1\])/.test(location.host) && import.meta.env.PROD && l.near ? l.near + '/' : location.origin + location.pathname, link = `${here}#${l.code}`
+    const by = room?.coded ?? true ? 'server' : room!.way, stands = room?.way === 'host' && by === 'server' ? beacon?.state : 'up', me = l.players.find((p) => p.id === l.you)!, boss = me.host, here = /^(localhost|127\.|\[::1\])/.test(location.host) && import.meta.env.PROD && l.near ? l.near + '/' : location.origin + location.pathname, link = `${here}#${l.code}`
     const side = (s: 0 | 1, t: string) => { const ps = l.players.filter((p) => p.side === s); return h('button.side' + (me.side === s ? '.on' : ''), { onclick: () => room?.tell({ t: 'side', side: s }) }, h('b', null, t), ...(ps.length ? ps.map((p) => h('div' + (p.here ? '' : '.soft'), null, p.name + (p.host ? ' (host)' : '') + (p === me && !p.host ? ' (you)' : ''))) : [h('div.soft', null, `${DIFFICULTY[l.difficulty]} commander`)])) }
     const copy = big('Copy link', () => { void copied(link).then((ok) => { copy.textContent = ok ? 'Copied' : 'Not copied'; if (!ok) prompt('The link to this match', link) }) })
     const alone = l.players.every((p) => p.side === me.side)
     const drawn = l.random ?? true
     const mySide = boss ? seg([['r', 'Random'], [0, 'North'], [1, 'South']] as const, drawn ? 'r' : me.side, (v) => { if (v === 'r') room?.tell({ t: 'random', on: true }); else { room?.tell({ t: 'random', on: false }); room?.tell({ t: 'side', side: v, all: true }) } }) : null
     const out = () => { room?.leave(); room = null; title() }
-    open(veil([h('div.sheet.panel', null, by === 'server' ? h('h2', null, 'Match code ', h('span.codeb', null, l.code)) : h('h2', null, 'Direct match'), h('div.row', { style: 'align-items:center;margin-bottom:14px' }, h('p.soft', { style: 'flex:1' }, (by === 'server' ? 'Friends join with this code or the link.' : boss ? 'Your game is the host: friends join by an invite from you.' : `You are joined straight to ${l.players.find((p) => p.host)?.name ?? 'the host'}'s game.`) + ' Players on one side share a realm; an empty side is led by the commander.'), by === 'server' ? copy : boss ? big('Invite a friend', () => invite(() => { if (room?.lobby) lobby(room.lobby) }), '.go') : null),
+    open(veil([h('div.sheet.panel', null, by === 'server' ? h('h2', null, 'Match code ', h('span.codeb', null, l.code)) : h('h2', null, 'Direct match'), h('div.row', { style: 'align-items:center;margin-bottom:14px' }, h('p.soft', { style: 'flex:1' }, (by === 'server' ? (room?.way === 'host' ? 'Your game is the host. ' : '') + 'Friends join with this code or the link.' : boss ? 'Your game is the host: friends join by an invite from you.' : `You are joined straight to ${l.players.find((p) => p.host)?.name ?? 'the host'}'s game.`) + ' Players on one side share a realm; an empty side is led by the commander.'), by === 'server' ? copy : boss ? big('Invite a friend', () => invite(() => { if (room?.lobby) lobby(room.lobby) }), '.go') : null),
+      stands === 'up' ? null : h(stands === 'down' ? 'p.bad' : 'p.kept1', null, stands === 'down' ? 'The code cannot be reached over the internet right now: trying again. On one network, "Host on this network" works without it.' : 'Making the code known ...'),
       by !== 'server' || here === location.origin + location.pathname ? null : h('p.kept1', null, `In the same network they open ${here}`),
       mySide ? h('div.lab', null, 'Your side') : null, mySide, h('div.sides', { style: 'margin-top:10px' }, side(0, drawn ? 'First side' : 'North Temple'), side(1, drawn ? 'Second side' : 'South Temple')), drawn ? h('div.hintline', null, 'Which side gets the north is drawn by lot when it begins.') : null,
       h('div.lab', null, 'Match'), modes(l.mode ?? 'normal', boss), h('div.lab', null, 'Fog of war'), boss ? seg(ON, l.fog ?? true, (v) => room?.tell({ t: 'mode', fog: v })) : h('div.wide', { style: 'margin-top:0;opacity:.7' }, `${l.fog ?? true ? 'On' : 'Off'}  (the host decides)`),
@@ -314,11 +324,11 @@ async function begin() {
     const settings = big('Settings', () => { const o = () => { options(back); redo = o }; o() }), ctl = big('Controls', () => keys(back))
     if (room) {
       const r = room, host = boss(), stopped = g.paused, all = g.setup.players.length > 2 ? 'all players' : 'both players'
-      const leave1 = () => { if (host && !over) sure('Are you sure?', [], 'Leave', () => { r.leave(); room = null; void leave() }, back, `Leaving will end the match for ${all}.`); else if (!over) sure('Leave the match?', ['Your side is kept.', r.way === 'server' ? 'REJOIN with the same code takes you back to it.' : 'A new invite from the host takes you back to it.'], 'Leave', () => { r.leave(true); room = null; void leave().then(() => many()) }, back); else { r.leave(); room = null; void leave() } }
-      const quit1 = () => { if (host && !over) sure('Are you sure?', [], 'Leave', () => byebye(() => r.leave()), back, `Leaving will end the match for ${all}.`); else askQuit(back, over ? ['The match is over.'] : r.way === 'server' ? ['Your side is kept.', 'REJOIN with the same code takes you back to it.'] : ['Your side is kept.', 'A new invite from the host takes you back to it.'], () => r.leave(!over)) }
+      const leave1 = () => { if (host && !over) sure('Are you sure?', [], 'Leave', () => { r.leave(); room = null; void leave() }, back, `Leaving will end the match for ${all}.`); else if (!over) sure('Leave the match?', ['Your side is kept.', r.coded ? 'REJOIN with the same code takes you back to it.' : 'A new invite from the host takes you back to it.'], 'Leave', () => { r.leave(true); room = null; void leave().then(() => many()) }, back); else { r.leave(); room = null; void leave() } }
+      const quit1 = () => { if (host && !over) sure('Are you sure?', [], 'Leave', () => byebye(() => r.leave()), back, `Leaving will end the match for ${all}.`); else askQuit(back, over ? ['The match is over.'] : r.coded ? ['Your side is kept.', 'REJOIN with the same code takes you back to it.'] : ['Your side is kept.', 'A new invite from the host takes you back to it.'], () => r.leave(!over)) }
       open(veil([h('div.sheet.panel.pm', null, h('h2', null, !stopped ? 'Menu' : host ? 'Paused' : 'Host paused the game'), h('p.strip', null, !stopped ? 'The match goes on while this menu is up' : host ? `The match is paused for ${all}` : 'The match goes on when the host resumes it'),
-        h('div.menu', null, big(stopped ? 'Close menu' : 'Resume', goOn, '.go'), host && !over ? big(stopped ? 'Resume the match' : 'Pause the match', () => r.tell({ t: 'pause', on: !stopped })) : null, ctl, settings, r.way === 'host' && r.away.size && !over ? big('Invite back', () => invite(back)) : null, over ? null : big('Give up', () => sure('Give up?', ['The other side wins.'], 'Give up', () => { if (g.paused && host) r.tell({ t: 'pause', on: false }); goOn(); g.do({ c: 'yield' }) }, back)), big('Leave the match', leave1), canQuit() ? big('Quit game', quit1) : null),
-        r.way === 'server' ? h('div.mcode', null, h('small', null, 'MATCH CODE'), h('b', null, r.code)) : null, letters, h('p.pfoot', null, `${map}  ·  multiplayer (${host ? 'host' : 'joined'})  ·  ${clock(g.world.played)}`))]), goOn)
+        h('div.menu', null, big(stopped ? 'Close menu' : 'Resume', goOn, '.go'), host && !over ? big(stopped ? 'Resume the match' : 'Pause the match', () => r.tell({ t: 'pause', on: !stopped })) : null, ctl, settings, r.way === 'host' && !r.coded && r.away.size && !over ? big('Invite back', () => invite(back)) : null, over ? null : big('Give up', () => sure('Give up?', ['The other side wins.'], 'Give up', () => { if (g.paused && host) r.tell({ t: 'pause', on: false }); goOn(); g.do({ c: 'yield' }) }, back)), big('Leave the match', leave1), canQuit() ? big('Quit game', quit1) : null),
+        r.coded ? h('div.mcode', null, h('small', null, 'MATCH CODE'), h('b', null, r.code)) : null, letters, h('p.pfoot', null, `${map}  ·  multiplayer (${host ? 'host' : 'joined'})  ·  ${clock(g.world.played)}`))]), goOn)
       quits = canQuit() ? quit1 : leave1
     } else {
       const out = () => { if (over) void leave(); else sure('Quit to the main menu?', ['What is not saved will be lost.'], 'Quit', () => void leave(), back) }
@@ -401,7 +411,7 @@ async function begin() {
   const back = seat(), code = location.hash          // (the title takes it off the address)
   await look(); title()
   if (back?.direct) many('The line to the host is gone: ask for a new invite, and you are back at your side')
-  else if (back) enter(new Room(serverUrl(), { t: 'again', ...back }))
+  else if (back) void known.then(() => { if (!room && !game) enter(new Room(to(back.code, true), { t: 'again', code: back.code, key: back.key }, true)) })
   else if (kindOf(code) === 'invite') invited(code)
   else if (/^#[A-Z0-9]{6}$/i.test(code)) many('', code.slice(1).toUpperCase())
   // (a link opened in this very tab, the game already here)

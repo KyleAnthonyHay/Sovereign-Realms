@@ -16,9 +16,17 @@ alone against the commander or with friends; the other maps follow.
 One player hosts a match and shares its six-letter code or link. Up to six players sit on two sides, drawn by lot or set
 by the host; players of one side share a realm, and a side with nobody on it is led by the commander. Only the host
 pauses; the match ends when the host leaves. Both sides need the same build: the lobby says so if a page is older.
-On a home network friends open the address `npm run serve` prints (the firewall must let node through). To play over
-the internet the same server has to run on a public machine (`PORT` sets the port; put it behind https and the page uses
-`wss` by itself). `VITE_SERVER=wss://...` at build time points the page at a server elsewhere. Deploy page and server together.
+There are two ways to serve it, and the page finds out by itself which it is on:
+
+- **`npm run serve`**: this server gives out the page and keeps the rooms. On a home network friends open the address it prints
+  (the firewall must let node through). `PORT` sets the port. `VITE_SERVER=wss://...` at build time points the page at a server
+  elsewhere. Deploy page and server together.
+- **On a website, the host's computer is the server**: the host's own page keeps the room, and orders go straight between the
+  browsers (WebRTC). The site only needs one small address, `/api/sovereign-realms` (`site/route.ts`), where the host's game leaves
+  a note, sealed with the code, for ten minutes at a time, and a friend's game its answer (`src/net/meet.ts`, `mailbox.ts`).
+  `node tools/to-site.mjs <the Next.js app's folder>` puts the built game and that address into the site's files.
+  `ROOMS=0 npm run serve` is the same at home, to try it. There is no relay: between some strict routers no line comes about,
+  and the game says so. The PC game goes through Epic's relay then.
 
 **Without the server**: Multiplayer > Host on this network. The host's own page keeps the room (`src/net/rooms.ts`, the same code
 as the server's) and friends join by an invite (`src/net/direct.ts`, `invite.ts`). The match ends when the host leaves.
@@ -74,7 +82,7 @@ F1 lists all keys. The ones worth knowing:
 - Turning the view by a two-finger twist: only Safari tells a page of it. Elsewhere Shift and a two-finger swipe turn it.
 - Quit where the page may not close itself: it shows in the installed game, or in a tab opened straight on it.
 - Changing the monitor's own resolution (Settings changes the points drawn, and the installed window's size), and frames faster than the screen.
-- Finding a match with nothing passed along: without the server an invite and a reply go by hand. With no STUN server named
-  that works within one network; over the internet a STUN server must be named, and some routers need a relay.
+- Hosting on this network with no server at all needs an invite and a reply passed by hand: a page cannot look round the network.
+  By code (above) nothing but the code is passed along.
 
 The commander claims a mine first: this map starts both sides without one, and the PC game's order of building waits for gold there.
