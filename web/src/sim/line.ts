@@ -5,6 +5,7 @@ import { atan2, cos, hyp, sin } from '../core/det.ts'
 import { TOPS } from './tops.data.ts'
 import { BUILDINGS, type BuildingKind } from '../core/rules.ts'
 import type { Mark } from './fleet.ts'
+import { DUMMY, dummiesOf } from './dummies.ts'
 import { arcOf } from './hands.ts'
 import type { Building, Shot, Unit, World } from './world.ts'
 
@@ -20,7 +21,7 @@ export const LINE = {
 const STEPS = [3, 0, 0, 4.5, 0, -4.5, 6, 0, 4.5, 4.5, 4.5, -4.5, 0, 9, 0, -9, 10, 0, 8, 8, 8, -8, -5, 0, 15, 0, 0, 14, 0, -14, 22, 0]
 const TURNS = [0, 30, -30, 60, -60], NEARER = [1, 0.75, 0.5]
 /** what an arrow met */
-export const FREE = 0, GROUND = 1, WALL = 2, TRUNK = 3, THING = 4
+export const FREE = 0, GROUND = 1, WALL = 2, TRUNK = 3, THING = 4, POST = 5
 /** a watch tower's archers' floor (watch_tower.py: 10.5 m; the slab 8 m across, the shaft under it 6.4) */
 export const LOOKOUT = BUILDINGS.tower.muzzle! - 1.35
 
@@ -60,11 +61,17 @@ export class Lines {
   trace(x: number, y: number, z: number, dx: number, dy: number, dz: number, but = 0, skipInside = false) {
     const w = this.w, n = Math.max(1, Math.ceil(hyp(dx, dy, dz) / 0.22)), p = w.solids.first(x, y, z, dx, dy, dz, skipInside)
     this.along(x, y, x + dx, y + dy, but)
+    const posts: number[] = []
+    for (const b of this.near) if (b.model === 'SM_BarracksYard') dummiesOf(b, posts)
     let skip = skipInside && !!this.at(x, y, z, 0, false)
     for (let i = 1; i <= n; i++) {
       const f = i / n
       if (p && f >= p.t) return { f: p.t, what: this.material(p.hit), wet: false }
       const X = x + dx * f, Y = y + dy * f, Z = z + dz * f, sea = w.map.water(X, Y)
+      for (let j = 0; j < posts.length; j += 2) if (hyp(X - posts[j], Y - posts[j + 1]) < DUMMY.r) {
+        const h = Z - w.map.stand(posts[j], posts[j + 1])
+        if (h > 0 && h < DUMMY.h) return { f, what: POST, wet: false }
+      }
       const what = this.at(X, Y, Z, 0, false), wet = Z < sea && sea > w.map.ground(X, Y)
       if (!what) skip = false
       if (wet || (what && !skip)) return { f, what: wet ? FREE : what, wet }
@@ -97,6 +104,7 @@ export class Lines {
   clear(x: number, y: number, z: number, tx: number, ty: number, tz: number, speed: number, mark = 0, from = 0): boolean {
     const w = this.w, d = hyp(tx - x, ty - y), arc = arcOf(d, Math.max(0.02, d / speed)), n = Math.max(2, Math.ceil(d / 0.5)), b = mark ? w.building(mark) : null
     this.along(x, y, tx, ty, from)
+    if (w.solids.ray(x, y, z, LINE.thick)) return false
     for (let i = 1; i < n; i++) {
       const f = i / n, px = x + (tx - x) * f, py = y + (ty - y) * f, pz = z + (tz - z) * f + 4 * arc * f * (1 - f)
       if (b && w.gapTo(b, px, py) <= 0) return true
@@ -126,6 +134,10 @@ export class Lines {
       if (c >= 0) { const p = w.cornerAt(m, c); P[0] = p.x; P[1] = p.y; P[2] = m.z + 4.2 }
       else if (g >= 0) { const p = w.guardAt(m, g); P[0] = p.x; P[1] = p.y; P[2] = m.z + LOOKOUT + 1 }
       else if (m.kind !== 'mine') this.face(m, x, y, P)
+      else {
+        const c = cos(m.yaw), s = sin(m.yaw), post = (x - m.x) * c + (y - m.y) * s < 0 ? -1.87 : 1.87
+        P[0] = m.x + c * post; P[1] = m.y + s * post; P[2] = m.z + 1.45
+      }
     } else { P[0] = m.x; P[1] = m.y; P[2] = m.z + 1 }
     return P
   }

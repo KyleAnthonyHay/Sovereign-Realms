@@ -61,7 +61,6 @@ export class Fx {
   readonly streaks: Streaks
   private _p3 = [0, 0, 0]; private _d3 = [0, 0, 0]
   private stuck: { x: number; y: number; z: number; yaw: number; pitch: number; team: number; t: number; k: number; ride?: (o: number[]) => void }[] = []; private _o = [0, 0, 0, 0, 0, 0]
-  private _from = new THREE.Vector3()
   private hadShots = false
   private arcs: { x: number; y: number; z: number; yaw: number; t: number; gold: number; r: number }[] = []
   private arc: THREE.InstancedBufferGeometry
@@ -156,11 +155,9 @@ export class Fx {
   smoke(x: number, y: number, z: number) { this.p(x, y, z, { vy: 0.9, vx: 0.35, s: 0.45, ds: 0.62, c: [0.72, 0.72, 0.75], k: 1, T: 5, a: 0.2, dr: this.r(0.3) }) }
   petal(x: number, y: number, z: number) { this.p(x, y, z, { vx: 0.6 + this.r(0.5), vy: -0.55, vz: this.r(0.5), s: 0.1, c: [1, 0.66, 0.78], k: 0, T: 6, dr: this.r(3) }) }
 
-  private mine = new Map<number, THREE.Vector3>()
   /** the ribbons off a wing's tip or a paw */
   trails: Trails
-  /** `bow`: through whose eyes this is, and where his bow is: his arrows are seen to leave it */
-  update(world: World, k: number, dt: number, bow: { id: number; at: THREE.Vector3 } | null = null) {
+  update(world: World, k: number, dt: number) {
     if (this.ps.length || this.geoMesh.visible || this.lightMesh.visible) {
       let put0 = 0, put1 = 0
       const p0 = this.geoAt[0].array as Float32Array, q0 = this.geoAt[1].array as Float32Array, c0 = this.geoAt[2].array as Float32Array
@@ -188,15 +185,12 @@ export class Fx {
     // arrows and stones in the air
     if (world.shots.length || this.hadShots || this.stuck.length) {
       this.shots.clear()
-      if (this.mine.size) for (const id of this.mine.keys()) if (!world.shots.some((s) => s.id === id)) this.mine.delete(id)
       for (const s of world.shots) {
         // (an arrow that meets nobody at its mark flies on)
-        const t = Math.min(s.free ? 99 : s.kind === 'arrow' ? 9 : 1, (s.t - (1 - k) * 0.05) / s.T); if (t < 0) continue
-        let x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
-        if (bow && s.from === bow.id && !this.mine.has(s.id) && s.t < 0.11) this.mine.set(s.id, bow.at.clone().sub(this._from.set(x, z, -y)))
-        const off = this.mine.get(s.id); if (off) { const f = Math.max(0, 1 - t); x += off.x * f; z += off.y * f; y -= off.z * f }
+        const age = (s.t - (1 - k) * 0.05) / s.T, t = s.kind === 'arrow' ? age : Math.min(1, age); if (t < 0) continue
+        const x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
         const dark = !world.sight[ME.team][world.seeCell(x, y)]
-        if (s.kind === 'arrow') this.streaks.fly(s, t * s.T, dark, off ?? null)
+        if (s.kind === 'arrow') this.streaks.fly(s, t * s.T, dark)
         if (dark) continue
         const yaw = Math.atan2(s.x1 - s.x0, -(s.y1 - s.y0))
         if (s.kind === 'arrow') {

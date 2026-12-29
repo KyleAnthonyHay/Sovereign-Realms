@@ -32,10 +32,10 @@ export class Streaks {
   /** how large a pixel is, a metre away */
   lens(cam: THREE.PerspectiveCamera) { this.px.value.set((2 * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(1, innerHeight), 0) }
   clear() { this.of.clear(); this.mesh.visible = false; this.geo.instanceCount = 0 }
-  /** an arrow in the air at `t` seconds of its flight; `off`: how far from its place it is seen to leave */
-  fly(s: Shot, t: number, dark: boolean, off: THREE.Vector3 | null) {
+  /** an arrow in the air at `t` seconds of its flight */
+  fly(s: Shot, t: number, dark: boolean) {
     let q = this.of.get(s.id)
-    if (!q) { q = this.pool.pop() ?? ({} as Trail); q.x = s.x0; q.y = s.z0; q.z = -s.y0; q.dx = s.x1 - s.x0; q.dy = s.z1 - s.z0; q.dz = s.y0 - s.y1; q.arc = s.arc; q.T = s.T; q.end = -1; this.of.set(s.id, q); if (off) { q.x += off.x; q.y += off.y; q.z += off.z; q.dx -= off.x; q.dy -= off.y; q.dz -= off.z } }
+    if (!q) { q = this.pool.pop() ?? ({} as Trail); q.x = s.x0; q.y = s.z0; q.z = -s.y0; q.dx = s.x1 - s.x0; q.dy = s.z1 - s.z0; q.dz = s.y0 - s.y1; q.arc = s.arc; q.T = s.T; q.end = -1; this.of.set(s.id, q) }
     q.t = t; q.dark = dark; q.seen = this.turn
   }
   update(dt: number) {

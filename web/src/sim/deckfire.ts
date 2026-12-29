@@ -2,7 +2,7 @@
 // arrow whose way crosses a foe's hull strikes the hull (after UVLBattle::FindFoeIn and AVLTroopShip::HullOnPath).
 import { hyp, sq } from '../core/det.ts'
 import type { Ship } from './fleet.ts'
-import type { Shot, Unit, World } from './world.ts'
+import type { Unit, World } from './world.ts'
 
 /** a lookout's reach; the height is counted from the water, so a deck adds nothing to it */
 export const DECK_BOW = 54.6
@@ -18,13 +18,14 @@ export function deckMark(w: World, u: Unit): number {
 }
 const L0 = [0, 0, 0], L1 = [0, 0, 0]
 /** the foe's hull an arrow meets on this step of its way, and where on it (0..1): its sides up to a little under the rail */
-export function hullOnPath(w: World, s: Shot, a: number, b: number): { ship: Ship; t: number } | null {
+export function hullOnPath(w: World, team: number, x: number, y: number, z: number, dx: number, dy: number, dz: number) {
   let best: Ship | null = null, bt = 2
-  const at = (t: number, o: number[], q: Ship) => { const x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, l = w.fleet.local(q, x, y); o[0] = l[0]; o[1] = l[1]; o[2] = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t) }
-  const mx = s.x0 + (s.x1 - s.x0) * (a + b) / 2, my = s.y0 + (s.y1 - s.y0) * (a + b) / 2, half = hyp(s.x1 - s.x0, s.y1 - s.y0) * (b - a) / 2
+  const mx = x + dx / 2, my = y + dy / 2, half = hyp(dx, dy) / 2
   for (const q of w.ships) {
-    if (q.dead || q.team === s.team || sq(q.x - mx) + sq(q.y - my) > sq(16 + half)) continue
-    at(a, L0, q); at(b, L1, q)
+    if (q.dead || q.team === team || sq(q.x - mx) + sq(q.y - my) > sq(16 + half)) continue
+    const a = w.fleet.local(q, x, y), b = w.fleet.local(q, x + dx, y + dy)
+    L0[0] = a[0]; L0[1] = a[1]; L0[2] = z - q.z
+    L1[0] = b[0]; L1[1] = b[1]; L1[2] = z + dz - q.z
     const p = q.plan, lo = [p.sternX, -p.hb, -p.draught], hi = [p.stemX, p.hb, p.railZ - 0.4]
     let t0 = 0, t1 = 1
     for (let i = 0; i < 3 && t0 <= t1; i++) {
@@ -35,5 +36,5 @@ export function hullOnPath(w: World, s: Shot, a: number, b: number): { ship: Shi
     }
     if (t0 <= t1 && t0 < bt) { bt = t0; best = q }
   }
-  return best && { ship: best, t: a + (b - a) * bt }
+  return best && { ship: best, t: bt }
 }

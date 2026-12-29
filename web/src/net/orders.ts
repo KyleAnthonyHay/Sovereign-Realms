@@ -1,5 +1,6 @@
 // Everything a player can do to a battle, as plain messages. Every browser of a battle applies the same messages in the
 // same step, so this and the simulation are all that must agree; nothing else may touch the world.
+import { validView, type BowView } from '../sim/arrow.ts'
 import { hyp } from '../core/det.ts'
 import { BUILDINGS, TROOPS, type BuildingKind, type Stance, type UnitKind } from '../core/rules.ts'
 import { SHIPS, type ShipKind } from '../core/ships.ts'
@@ -28,7 +29,7 @@ export type Act =
   | { c: 'upgrade' | 'demolish' | 'turn'; b: number } | { c: 'auto'; b: number; k?: UnitKind } | { c: 'repair'; u: number[] } | { c: 'door'; id: number }
   | { c: 'train'; b: number; k: UnitKind; n?: number } | { c: 'untrain'; b: number; i: number }
   | { c: 'rally'; b: number; x: number; y: number }
-  | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number; d?: number; b?: 0 | 1; k?: number; g?: 1; e?: 1; p?: [number, number, number] } | { c: 'jump' | 'draw' | 'lower'; id: number }
+  | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number; d?: number; b?: 0 | 1; k?: number; g?: 1; e?: 1; v?: BowView; p?: [number, number, number] } | { c: 'jump' | 'draw' | 'lower'; id: number }
   | { c: 'follow'; id: number; u: number[]; s?: Shape } | { c: 'unfollow'; id: number }
   | { c: 'board' | 'storm'; u: number[]; s: number }
   | { c: 'unload'; s: number; x?: number; y?: number }
@@ -113,7 +114,7 @@ export class Orders {
         if (!u || u.team !== team || (u.r.mount && !(u.fly && !u.under)) || u.praying || !num(m.x, m.y, m.a) || (by !== undefined && by !== player)) break
         if (!u.ctrl) { if (!u.rider) w.stop([u]); this.hands.set(u.id, player); w.hands.take(u) }
         const l = hyp(m.x, m.y), k = l > 1 ? 1 / l : 1
-        u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0, look: !!m.g, eyes: !!m.e, aim: Array.isArray(m.p) && m.p.length === 3 && num(...m.p) ? [m.p[0], m.p[1], m.p[2]] : null }; break
+        u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0, look: !!m.g, eyes: !!m.e, view: m.e && u.r.ranged && m.v && validView(m.v) ? [...m.v] : undefined, aim: Array.isArray(m.p) && m.p.length === 3 && num(...m.p) && hyp(m.p[0] - u.x, m.p[1] - u.y, m.p[2] - u.z) < 900 ? [m.p[0], m.p[1], m.p[2]] : null }; break
       }
       case 'jump': { const u = w.unit(m.id); if (u?.ctrl && this.hands.get(u.id) === player) w.hands.jump(u); break }
       case 'draw': case 'lower': { const u = w.unit(m.id); if (u?.ctrl && this.hands.get(u.id) === player) w.hands[m.c](u); break }

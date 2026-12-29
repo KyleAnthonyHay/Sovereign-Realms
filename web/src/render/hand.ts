@@ -159,6 +159,7 @@ export class Hand {
   private torch = new THREE.Vector4(); private torchCol = new V3()
   /** where a loosed arrow leaves the bow, as a point of the world */
   readonly rest = new V3()
+  bowRest(id: number) { return this.who === id && this.shown === 'bow' && this.glass <= 0.75 ? this.rest : null }
   /** a lion's gait, by its id */
   gait: (mount: number) => Gait | null = () => null
 

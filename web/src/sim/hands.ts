@@ -2,10 +2,9 @@
 // flies where the crosshair lies. After the original's VLKing (Attack, HitDummies) and VLArcherCombat.
 import { atan2, cos, hyp, sin } from '../core/det.ts'
 import type { UnitKind } from '../core/rules.ts'
-import { DT, drawOf, turn, type Building, type Shot, type Unit, type World } from './world.ts'
-import { DUMMY, dummiesOf } from './dummies.ts'
+import { DT, drawOf, turn, type Building, type Unit, type World } from './world.ts'
+import { flightOf, launchPoint } from './arrow.ts'
 import { launch } from './motion.ts'
-import { GROUND } from './line.ts'
 
 /** the three cuts, one after the other: how long, when the blow lands, from when the next may follow on (shares of it) */
 export const CUTS = [{ T: 0.46, hit: 0.445, chain: 0.8 }, { T: 0.46, hit: 0.445, chain: 0.8 }, { T: 0.72, hit: 0.42, chain: 0.62 }] as const
@@ -181,9 +180,10 @@ export class Hands {
   private reach(u: Unit, h: Hand, how: number) { u.bow = how; u.swing = 0; u.struck = h.quick = false; h.pull = 1; h.next = 0; h.late = 0 }
   /** his arrow, to the very point under the crosshair; it strikes whatever it meets on the way there and beyond */
   private loose(u: Unit, pull: number) {
-    const w = this.w, c = u.ctrl!, z0 = u.z + u.jump + (u.on ? 1.9 : 1.4), speed = arrowSpeed(u.kind)
+    const w = this.w, c = u.ctrl!, speed = arrowSpeed(u.kind)
     let [x, y, z] = c.aim ?? this.ahead(u, c.yaw, c.far)
     if (hyp(x - u.x, y - u.y) < 0.05) { x = u.x + cos(c.yaw) * 0.05; y = u.y + sin(c.yaw) * 0.05 }
+    const [x0, y0, z0] = c.view && c.eyes ? launchPoint(w, u, c.view, x, y, z, speed, pull) : [u.x, u.y, u.z + u.jump + (u.on ? 1.9 : 1.4)]
     // off by up to 0.3 degrees: on the ground a point of the ground so far from it (a flat arrow turned by that much would come down
     // metres beyond), else across the shot
     const dx = x - u.x, dy = y - u.y, l = hyp(dx, dy), a = w.random() * 6.2832, q = 0.005236 * hyp(l, z - z0) * Math.sqrt(w.random()), g = w.map.stand(x, y)
@@ -192,60 +192,13 @@ export class Hands {
       else { x -= (dy / l) * cos(a) * q; y += (dx / l) * cos(a) * q; z += sin(a) * q }
     }
     // (one loosed early is slower, under the pull of a full one: it flies in a higher bow)
-    const far = Math.max(0.05, hyp(x - u.x, y - u.y)), T0 = Math.max(0.02, far / speed), d = hyp(x - u.x, y - u.y, z - z0), T = Math.max(0.02, d / (speed * pull)), k = T / T0
-    w.shots.push({ id: w.uid++, kind: 'arrow', team: u.team, x0: u.x, y0: u.y, z0, x1: x, y1: y, z1: z, t: 0, T, arc: arcOf(far, T0) * k * k, target: 0, building: false, dmg: u.r.dmg * pull, vsB: u.r.vsBuilding, from: u.id, free: true })
+    const { T, arc } = flightOf(hyp(x - x0, y - y0), z - z0, speed, pull)
+    w.shots.push({ id: w.uid++, kind: 'arrow', team: u.team, x0, y0, z0, x1: x, y1: y, z1: z, t: 0, T, arc, target: 0, building: false, dmg: u.r.dmg * pull, vsB: u.r.vsBuilding, from: u.id, free: true })
     w.emit({ e: 'bow', x: u.x, y: u.y, z: z0 })
   }
   /** without a point to aim at: a man's height over the ground, so far off */
   private ahead(u: Unit, yaw: number, far: number): [number, number, number] { const x = u.x + cos(yaw) * far, y = u.y + sin(yaw) * far; return [x, y, Math.max(0, this.w.map.stand(x, y)) + 1] }
 
-  /** a free arrow's step: true when it has come to an end */
-  fly(s: Shot): boolean {
-    const w = this.w, a = Math.max(0, s.t - DT) / s.T, b = s.t / s.T
-    const at = (f: number, i: 0 | 1 | 2) => i === 0 ? s.x0 + (s.x1 - s.x0) * f : i === 1 ? s.y0 + (s.y1 - s.y0) * f : s.z0 + (s.z1 - s.z0) * f + s.arc * 4 * f * (1 - f)
-    const ax = at(a, 0), ay = at(a, 1), az = at(a, 2), bx = at(b, 0), by = at(b, 1), bz = at(b, 2), dx = bx - ax, dy = by - ay, dz = bz - az, L = hyp(dx, dy, dz)
-    let far = 1, foe: Unit | null = null, hull = 0
-    // a foe's body the way passes through
-    const men = w.around((ax + bx) / 2, (ay + by) / 2, L / 2 + 1.2, 1 - s.team)
-    if (w.ships.length) for (const e of w.units) if (e.rider && !e.dead && e.team !== s.team) men.push(e)
-    for (const e of men) {
-      if (e.id === s.from) continue
-      const R = e.r.mount ? 0.75 : e.r.siege ? 1.1 : Math.max(0.42, e.r.r), z = e.z + e.jump + (e.on ? 1.1 : 0), f2 = dx * dx + dy * dy, f = f2 > 1e-9 ? Math.min(1, Math.max(0, ((e.x - ax) * dx + (e.y - ay) * dy) / f2)) : 0
-      const h = az + dz * f
-      if (f < far && hyp(ax + dx * f - e.x, ay + dy * f - e.y) <= R && h > z - 0.1 && h < z + (e.r.mount ? 1.75 : 1.95)) { far = f; foe = e }
-    }
-    // the ground, the walls, the hulls and the trunks, a step at a time
-    const n = Math.max(1, Math.ceil(L / 0.3)), mx = (ax + bx) / 2, my = (ay + by) / 2, G = w.lines, C = w.map
-    G.along(ax, ay, bx, by)
-    const hulls = w.ships.filter((q) => !q.dead && q.id !== w.unit(s.from)?.rider?.ship && w.fleet.dist(q, mx, my) <= L / 2 + 0.5)
-    // (a practice dummy in a yard: the arrow sticks in it)
-    const posts: number[] = []; let post = false, what = 0, wet = false
-    for (const q of w.buildings) if (q.done && Math.abs(q.cx - mx) < L / 2 + 14 && Math.abs(q.cy - my) < L / 2 + 14) { const at = dummiesOf(q); for (let k = 0; k < at.length; k += 2) posts.push(at[k], at[k + 1], w.map.stand(at[k], at[k + 1])) }
-    for (let i = 1; i <= n && i / n < far; i++) {
-      const f = i / n, x = ax + dx * f, y = ay + dy * f, z = az + dz * f
-      for (let k = 0; k < posts.length; k += 3) if (z > posts[k + 2] && z < posts[k + 2] + DUMMY.h && hyp(posts[k] - x, posts[k + 1] - y) < DUMMY.r) post = true
-      if (post) { far = f; foe = null; break }
-      if (z < C.water(x, y) && C.water(x, y) > C.stand(x, y)) { wet = true; far = f; foe = null; break }
-      what = G.at(x, y, z)
-      if (!what && z <= Math.max(0, C.stand(x, y))) what = GROUND
-      if (what) { far = f; foe = null; break }
-      const boat = hulls.find((q) => z < 2.6 && w.fleet.dist(q, x, y) <= 0)
-      if (boat) { far = f; foe = null; hull = boat.id; break }
-    }
-    const man = G.guardOn(s.team, ax, ay, az, dx, dy, dz)
-    if (man && man.f <= far) { G.hitGuard(s, man.b, man.i, ax + dx * man.f, ay + dy * man.f, az + dz * man.f); return true }
-    const x = ax + dx * far, y = ay + dy * far, z = az + dz * far
-    if (post) { w.emit({ e: 'arrowWood', x, y, z, kind: 'dummy', id: s.from }); return true }
-    if (foe) { w.hurt(foe, s.dmg, s.team, s.from, true); w.emit({ e: 'arrowHit', x, y, z }); return true }
-    if (what) { G.strike(s, what, x, y, z, atan2(s.z1 - s.z0 + s.arc * 4 * (1 - 2 * b), hyp(s.x1 - s.x0, s.y1 - s.y0))); return true }
-    if (wet) { w.emit({ e: 'splash', x, y, z: C.water(x, y) }); return true }
-    const boat = hull ? w.ship(hull) : null
-    if (boat && boat.team !== s.team) w.fleet.hurt(boat, s.dmg, s.team)
-    if (far < 1) { w.emit({ e: 'arrowWood', x, y, z, kind: 'hull' }); return true }
-    return s.t > 6 || z < -5
-  }
-
-  // ---------------------------------------------------------------- the jump
   /** Space. A second press within a moment of the first, in the air by a tree, takes a Spy up towards its crown */
   jump(u: Unit) {
     const w = this.w, h = this.of(u)

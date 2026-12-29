@@ -15,7 +15,8 @@ import { arcOf as bend } from './hands.ts'
 import { steer } from './motion.ts'
 import { Solids, bodyRadius, stepHeight } from './solids.ts'
 import { Roofs } from './roofs.ts'
-import { FREE, LINE, Lines, TALL, WALL, LOOKOUT } from './line.ts'
+import { bodyHit, type BowView } from './arrow.ts'
+import { POST, LINE, Lines, TALL } from './line.ts'
 import { Siege } from './siege.ts'
 import { SEE, Sight } from './sight.ts'
 import { Platoons } from './platoons.ts'
@@ -53,7 +54,7 @@ export interface Unit {
   prop?: boolean; peak?: number
   vx: number; vy: number; hp: number; dead: number; order: Order; queue: Order[]; stance: Stance; target: number; homeX: number; homeY: number
   cool: number; swing: number; struck: boolean; aimYaw: number; look: number; stuck: number; hurtAt: number; seenAt: number; working: boolean; running: boolean
-  wx: number; wy: number; wayAt: number; platoon: number; ctrl: { x: number; y: number; run: boolean; hit: boolean; alt: boolean; yaw: number; far: number; k: number; look?: boolean; eyes?: boolean; aim?: [number, number, number] | null } | null; jump: number; vz: number; attackers: number
+  wx: number; wy: number; wayAt: number; platoon: number; ctrl: { x: number; y: number; run: boolean; hit: boolean; alt: boolean; yaw: number; far: number; k: number; look?: boolean; eyes?: boolean; view?: BowView; aim?: [number, number, number] | null } | null; jump: number; vz: number; attackers: number
   /** set while he is on a ship (or on its gangplank) */
   rider: Rider | null; pushed: number
   /** the mount he sits on; a mount's rider; the lion's flight; on his knees at the altar */
@@ -805,45 +806,31 @@ export class World {
   private flight(s: Shot): boolean {
     const t1 = s.t / s.T, t0 = Math.max(0, (s.t - DT) / s.T), dx = s.x1 - s.x0, dy = s.y1 - s.y0, at = (t: number) => s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
     const ax = s.x0 + dx * t0, ay = s.y0 + dy * t0, bx = s.x0 + dx * t1, by = s.y0 + dy * t1, ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey || 1e-9, az = at(t0), ez = at(t1) - az
-    // what stands on this stretch, and how far along
-    const L = this.lines, n = Math.max(1, Math.ceil(Math.sqrt(l2) / 0.3))
-    let what = FREE, stop = 1, splash = false
-    // (for half a second not the tower it came from)
-    L.along(ax, ay, bx, by, s.t < 0.5 ? s.from : 0)
-    for (let i = 1; i <= n && what === FREE && !splash; i++) { const f = i / n, x = ax + ex * f, y = ay + ey * f, z = at(t0 + (t1 - t0) * f), sea = this.map.water(x, y); if (z < sea && sea > this.map.ground(x, y)) splash = true; else what = L.at(x, y, z); if (what || splash) stop = f }
-    let best: Unit | null = null, first = 2
-    this.forAround((ax + bx) / 2, (ay + by) / 2, Math.sqrt(l2) / 2 + 1.2, 1 - s.team, (u) => {
-      const k = Math.max(0, Math.min(1, ((u.x - ax) * ex + (u.y - ay) * ey) / l2)), r = (u.on ? MOUNT.radius : u.r.r) + (u.id === s.target ? 0.35 : 0.1), z = at(t0 + (t1 - t0) * k)
-      if (k > first || k > stop || sq(ax + ex * k - u.x) + sq(ay + ey * k - u.y) > r * r || z < u.z + u.jump - 0.3 || z > u.z + u.jump + (u.on || u.r.mount ? 2.9 : 2.1)) return
-      if (k < first || u.id < best!.id) { best = u; first = k }
-    })
-    const hull = this.ships.length ? hullOnPath(this, s, t0, t1) : null, ht = hull ? (hull.t - t0) / (t1 - t0 || 1) : 9, struck = !!hull && ht <= first && ht <= stop, hit = struck ? null : best as Unit | null
-    // (a foe's hull on its way stops it, whoever it was meant for)
-    if (struck) { this.fleet.hurt(hull!.ship, s.dmg, s.team); this.emit({ e: 'arrowWood', kind: 'hull', x: s.x0 + dx * hull!.t, y: s.y0 + dy * hull!.t, z: at(hull!.t) }); return true }
-    if (hit) { this.hurt(hit, s.dmg, s.team, s.from, true); this.emit({ e: 'arrowHit', x: hit.x, y: hit.y, z: hit.z + 1 }); return true }
-    const g = L.guardOn(s.team, ax, ay, az, ex, ey, ez)
-    if (g && g.f <= stop) { L.hitGuard(s, g.b, g.i, ax + ex * g.f, ay + ey * g.f, az + ez * g.f); return true }
-    const x = ax + ex * stop, y = ay + ey * stop, z = at(t0 + (t1 - t0) * stop), pitch = atan2(s.z1 - s.z0 + 4 * s.arc * (1 - 2 * t1), hyp(dx, dy))
-    if (what) { L.strike(s, what, x, y, z, pitch); return true }
-    if (splash) { this.emit({ e: 'splash', x, y, z: this.map.water(x, y) }); return true }
-    if (s.target && s.t >= s.T) {
-      const m = this.mark(s.target)
-      // (one aboard a ship is not on the ground's lists)
-      if (s.t < s.T + DT && m && 'r' in m && m.rider && hyp(m.x - s.x1, m.y - s.y1) < 1.6) { this.hurt(m, s.dmg, s.team, s.from, true); this.emit({ e: 'arrowHit', x: m.x, y: m.y, z: m.z + 1 }); return true }
-      if (m && 'plan' in m && this.fleet.dist(m, bx, by) < 2.5) { this.fleet.hurt(m, s.dmg, s.team); this.emit({ e: 'arrowWood', kind: 'hull', x: bx, y: by, z }); return true }
-      // (within its plot it flies on to the wall itself, or into the ground of its yard; out at the other side it has told all the same. A mine has only its mouth)
-      if (m && 'level' in m && z < m.z + BUILDINGS[m.kind].h && !(m.kind === 'tower' && z > m.z + LOOKOUT)) {
-        if (m.kind === 'mine') { if (z > this.map.ground(bx, by) && this.gapTo(m, bx, by) <= 0.6) { L.house = m; L.strike(s, WALL, bx, by, z, pitch); return true } }
-        else if (this.gapTo(m, bx, by) > 0 && this.gapTo(m, ax, ay) <= 0) { this.hurtBuilding(m, s.dmg * s.vsB, s.team, s.from); s.target = 0; s.dmg = 0 }
-      }
+    const L = this.lines, path = L.trace(ax, ay, az, ex, ey, ez, s.t < 0.5 ? s.from : 0)
+    const hull = this.ships.length ? hullOnPath(this, s.team, ax, ay, az, ex, ey, ez) : null
+    const guard = L.guardOn(s.team, ax, ay, az, ex, ey, ez)
+    let hit: Unit | null = null, stop = Math.min(path?.f ?? 2, hull?.t ?? 2, guard?.f ?? 2)
+    const test = (u: Unit) => {
+      if (u.dead || u.team === s.team || u.id === s.from) return
+      const f = bodyHit(u, ax, ay, az, ex, ey, ez)
+      if (f <= 1 && (f < stop || (f === stop && (!hit || u.id < hit.id)))) { hit = u; stop = f }
     }
-    return s.t > s.T + 6 || z < -5
+    this.forAround((ax + bx) / 2, (ay + by) / 2, Math.sqrt(l2) / 2 + 2.5, 1 - s.team, test)
+    for (const u of this.decks) test(u)
+    if (stop > 1) return s.t > (s.free ? 6 : s.T + 6) || az + ez < -5
+    const x = ax + ex * stop, y = ay + ey * stop, z = az + ez * stop
+    if (hit) { this.hurt(hit, s.dmg, s.team, s.from, true); this.emit({ e: 'arrowHit', x, y, z }); return true }
+    if (guard && guard.f === stop) { L.hitGuard(s, guard.b, guard.i, x, y, z); return true }
+    if (hull && hull.t === stop) { this.fleet.hurt(hull.ship, s.dmg, s.team); this.emit({ e: 'arrowWood', kind: 'hull', x, y, z }); return true }
+    if (path?.wet) this.emit({ e: 'splash', x, y, z: this.map.water(x, y) })
+    else if (path?.what === POST) this.emit({ e: 'arrowWood', x, y, z, kind: 'dummy', id: s.from })
+    else if (path) L.strike(s, path.what, x, y, z, atan2(ez, hyp(ex, ey)))
+    return true
   }
   private stepShots() {
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]
       s.t += DT
-      if (s.free) { if (this.hands.fly(s)) { this.shots[i] = this.shots[this.shots.length - 1]; this.shots.pop() } continue }
       if (s.kind === 'arrow') { if (this.flight(s)) { this.shots[i] = this.shots[this.shots.length - 1]; this.shots.pop() } continue }
       if (s.t < s.T) continue
       this.shots[i] = this.shots[this.shots.length - 1]; this.shots.pop()

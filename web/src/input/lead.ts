@@ -1,7 +1,8 @@
 // One of his own in the player's hand: what the keys and buttons ask of him, command mode, what lies under the crosshair,
 // and how one goes from view to view. After the original's VLKing (PollInput, HeroCommands, CommandOrder, TakeControlOf).
 import type { Game } from '../game.ts'
-import { BUILDINGS } from '../core/rules.ts'
+import { bodyHit, type BowView } from '../sim/arrow.ts'
+import { hullOnPath } from '../sim/deckfire.ts'
 import type { Cmd } from '../net/orders.ts'
 import type { Ship } from '../sim/fleet.ts'
 import type { Building, Unit } from '../sim/world.ts'
@@ -194,30 +195,24 @@ export class Lead {
   private level(k: Unit) { const e = this.g.eye; if (e.first) return 0; const r = e.through2(0, 1 - 2 * e.cross), o = r.origin, d = r.direction; return Math.max(0, (k.x - o.x) * d.x + (k.z + k.jump + 0.9 - o.y) * d.y + (-k.y - o.z) * d.z) }
   /** is the crosshair on himself? */
   private self(k: Unit) { const g = this.g, e = g.eye; if (e.first) return false; const { x, y } = this.at, H = innerHeight, p = e.project(k.x, k.y, k.z + k.jump + 0.95, innerWidth, H, g.v), s = (H * 0.5) / Math.max(1, Math.tan((e.cam.fov * Math.PI) / 360) * e.cam.position.distanceTo(e.cam.position.clone().set(k.x, k.z + 0.95, -k.y))); return p.z < 1 && Math.abs(p.x - x) < s * 0.5 && Math.abs(p.y - y) < s * 1.05 }
+  /** The held bow is local to this camera. Only bounded offsets travel with the aim. */
+  private bowView(k: Unit): BowView | undefined {
+    const e = this.g.eye, p = e.cam.position, v = e.seeing && this.g.view.hand.bowRest(k.id), z = k.z + k.jump
+    return v ? [r2(p.x - k.x), r2(-p.z - k.y), r2(p.y - z), r2(v.x - k.x), r2(-v.z - k.y), r2(v.y - z)] : undefined
+  }
   /** the point his arrow is to fly to: the first thing the crosshair's ray meets ahead of him: the ground, a wall, a trunk, a hull, or the middle of a foe's body */
   private aim(k: Unit): [number, number, number] {
     const g = this.g, w = g.world, r = g.eye.through2(0, 1 - 2 * g.eye.cross), ox = r.origin.x, oy = -r.origin.z, oz = r.origin.y, dx = r.direction.x, dy = -r.direction.z, dz = r.direction.y, zero = k.z + k.jump + 0.9
     const from = Math.max(0, (k.x - ox) * dx + (k.y - oy) * dy + (zero - oz) * dz + k.r.r + 0.4), FAR = 600
-    let end = FAR, on = false
+    const X = ox + dx * from, Y = oy + dy * from, Z = oz + dz * from
+    const wall = w.lines.trace(X, Y, Z, dx * FAR, dy * FAR, dz * FAR, 0, true)
+    const hull = hullOnPath(w, g.team, X, Y, Z, dx * FAR, dy * FAR, dz * FAR)
+    let stop = Math.min(wall?.f ?? 2, hull?.t ?? 2)
     for (const u of w.units) {
       if (u.dead || u.team === g.team || u.under || !w.sees(g.team, u)) continue
-      const R = u.r.mount ? 0.75 : u.r.siege ? 1.1 : Math.max(0.42, u.r.r), h = (u.on ? 2.4 : u.r.siege ? 2 : 1.8) * 0.9, cx = u.x - ox, cy = u.y - oy, cz = u.z + u.jump + 0.9 + (u.on ? 0.5 : 0) - oz, t = cx * dx + cy * dy + cz * dz
-      if (t < from || t > end) continue
-      const px = dx * t - cx, py = dy * t - cy, pz = dz * t - cz
-      if (Math.hypot(px, py) <= R && Math.abs(pz) <= h / 2 + R * 0.4) { end = t; on = true }
+      stop = Math.min(stop, bodyHit(u, X, Y, Z, dx * FAR, dy * FAR, dz * FAR, 0))
     }
-    const walls = w.buildings.filter((b) => b.kind !== 'mine' && b.known[g.team]), ships = w.ships.filter((s) => !s.dead && s.id !== k.rider?.ship)
-    for (let t = from; t < end;) {
-      const x = ox + dx * t, y = oy + dy * t, z = oz + dz * t, gz = Math.max(0, w.map.stand(x, y))
-      if (z <= gz) { end = t; on = true; break }
-      let next = Math.max(0.25, (z - gz) * 0.3)
-      for (const b of walls) { const q = w.gapTo(b, x, y); if (q < 25 && z < b.z + BUILDINGS[b.kind].h) { if (q <= 0) { if (z < b.z + (b.kind === 'farm' ? 0.8 : BUILDINGS[b.kind].h) * Math.max(0.15, b.built)) { end = t; on = true } } else next = Math.min(next, Math.max(0.2, q * 0.7)) } }
-      for (const s of ships) { const q = w.fleet.dist(s, x, y); if (q < 25 && z < 2.6) { if (q <= 0) { end = t; on = true } else next = Math.min(next, Math.max(0.2, q * 0.7)) } }
-      if (on && end === t) break
-      if (z > 320 && dz >= 0) break
-      t += next
-    }
-    if (!on) end = from + 30
+    const end = from + (stop > 1 ? 30 : FAR * stop)
     let x = ox + dx * end, y = oy + dy * end; const z = oz + dz * end, a = g.eye.hyaw, l = (x - k.x) * Math.cos(a) + (y - k.y) * Math.sin(a)
     if (l < 0.6) { x += Math.cos(a) * (0.6 - l); y += Math.sin(a) * (0.6 - l) }
     return [r1(x), r1(y), r1(z)]
@@ -317,7 +312,7 @@ export class Lead {
     if (this.quiet) { if (k.praying || now > this.quiet || f || r) this.quiet = 0; else return }
     if (k.praying) return
     const spy = k.kind === 'spy', aims = k.r.ranged && !k.r.siege && (alt || k.bow > 0 && k.bow < 4)
-    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: shift || this.latch || pad.rt ? 1 : 0, h: hit && !spy ? 1 : 0, a, ...(g.eye.first ? { e: 1 as const } : {}), ...(spy && hit ? { g: 1 as const } : {}), ...(alt ? { b: 1 as const } : {}), ...(aims ? { p: this.aim(k) } : {}), ...(k.r.siege && hit ? { d: this.off(k) } : {}), ...(k.on || k.fly ? { k: +(q.has('Space') || pad.is(PAD.A)) + 2 * +(shift || pad.is(PAD.B)) } : {}) }, t = JSON.stringify(m)
+    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: shift || this.latch || pad.rt ? 1 : 0, h: hit && !spy ? 1 : 0, a, ...(g.eye.first ? { e: 1 as const } : {}), ...(spy && hit ? { g: 1 as const } : {}), ...(alt ? { b: 1 as const } : {}), ...(aims ? { p: this.aim(k), v: this.bowView(k) } : {}), ...(k.r.siege && hit ? { d: this.off(k) } : {}), ...(k.on || k.fly ? { k: +(q.has('Space') || pad.is(PAD.A)) + 2 * +(shift || pad.is(PAD.B)) } : {}) }, t = JSON.stringify(m)
     if (t !== this.sent) { this.sent = t; g.do(m) }
   }
   /** before the steps of this frame */

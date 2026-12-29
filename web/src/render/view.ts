@@ -290,7 +290,7 @@ export class View {
     this.troops.update(world, k, dt, cam, this.fr, this.hidden, troopDetail, this.shadows.b.frustum)
     this.folk.update(world, k, dt, cam, this.fr, this.shadows.b.frustum)
     this.life.update(world, eye, dt, cam, this.fr); this.hands.update(world, this.life, dt, cam, this.fr, this.shadows.b.frustum, this.lamps, this.day.light); this.air.update(dt, eye.focus, cam.position, this.day.dark)
-    this.fx.streaks.lens(eye.cam); this.fx.update(world, k, dt, me?.r.ranged ? { id: me.id, at: this.hand.rest } : null); this.fx.trails.update(dt, cam.position)
+    this.fx.streaks.lens(eye.cam); this.fx.update(world, k, dt); this.fx.trails.update(dt, cam.position)
     if (dt > 0) this.sea.update(gl, k, dt, cam, eye, this.fr, q.fx)
     this.hall.update(world, cam, this.fr, dt, this.fx, this.lamps, this.day.dark)
     this.lit(world, eye); this.lamps.render(gl, eye.focus, eye.span, this.day.dark)

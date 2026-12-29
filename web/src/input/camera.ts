@@ -120,7 +120,7 @@ export class Eye {
   /** so near his head that he must not be drawn */
   get close() { return this.hero && (this.first || this.blend < 1) && this.cam.position.distanceTo(this.eyes) < 1.15 }
   /** the view is his own: what he holds is shown */
-  get seeing() { return this.hero && this.first && this.blend > 0.7 }
+  get seeing() { return this.hero && this.first && this.blend >= 0.5 }
   /** where the crosshair stands, from the top of the screen (0..1): over him, or in the middle of his own view */
   get cross() { return 0.5 - 0.14 * (1 - this.wide) * (1 - smooth(0, 1, this.glass)) }
 
