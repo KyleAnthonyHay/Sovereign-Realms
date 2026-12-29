@@ -7,6 +7,7 @@ import type { Cmd } from '../net/orders.ts'
 import type { Ship } from '../sim/fleet.ts'
 import type { Building, Unit } from '../sim/world.ts'
 import { PAD } from './pad.ts'
+import { slid } from './wheel.ts'
 import { playable } from '../sim/hands.ts'
 
 const ONLY = 'Choose David, Jonathan, a Spy or an unridden Lion of Judah', HEROES = 'Only King David and Jonathan command troops'
@@ -306,13 +307,14 @@ export class Lead {
     const g = this.g, eye = g.eye, k = this.unit, now = performance.now(), W = this.notch
     if (!k) return
     if (eye.card) { eye.show(null); return }
-    if (fingers) { eye.hyaw -= e.deltaX * 0.12 * Math.PI / 180; n = (e.deltaY * 0.0018) / 0.032 } else if (pinch) n = Math.min(2, Math.max(-2, (e.deltaY * 0.0041) / 0.032))
+    // (a finger never slides quite straight: sideways turns him, along zooms, not both at once)
+    if (fingers) { const side = Math.abs(e.deltaX) > Math.abs(e.deltaY); if (side) eye.hyaw -= e.deltaX * 0.12 * Math.PI / 180; n = side ? 0 : slid(e.deltaY) } else if (pinch) n = Math.min(2, Math.max(-2, (e.deltaY * 0.0041) / 0.032))
     if (now - W.at > PAIR || W.n * n < 0) W.n = 0
     W.at = now
     // (the glass up, the view stays the one it is)
     if (eye.glass > 0) { W.n = 0; return }
     // a bow drawn: the wheel draws the lens in, through his eyes and behind him; so does the Spy's own at any time
-    const drawing = k.bow > 0 && k.bow < 4 || g.keys.has('alt') && k.r.ranged, turn = fingers || pinch ? 2.5 : TURN
+    const drawing = k.bow > 0 && k.bow < 4 || g.keys.has('alt') && k.r.ranged, turn = fingers ? 0.9 : pinch ? 2.5 : TURN
     if ((drawing || eye.first && k.kind === 'spy') && !(n > 0 && this.pull <= 0)) { this.pull = Math.min(1, Math.max(0, this.pull - 0.25 * n)); W.n = 0; return }
     // one notch past the nearest is through his eyes, one notch back is behind him again
     if (eye.first) { if (!drawing && (W.n = Math.max(0, W.n + n)) >= turn) { W.n = 0; this.eyes(false, true) } return }

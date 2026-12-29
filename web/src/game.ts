@@ -38,13 +38,13 @@ import { Signs, type Brush } from './signs.ts'
 import { towerSight } from './ui/towersight.ts'
 import { TempleHand } from './templehand.ts'
 import { Sites, type Placing } from './sites.ts'
-import { SCALE, notches } from './input/wheel.ts'
+import { SCALE, isMac, notches, slid } from './input/wheel.ts'
 import { DT, World, hopOf, type Event, type Building, type Unit } from './sim/world.ts'
 
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
 export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; music: number; musicSelect: boolean; song: number; edge: boolean; scale: number;
   /** the player's own scale of the panels (scale: that times the window's), and Graphics: Smart, or a fixed tier */
-  size: number; gfx: 'smart' | 'low' | 'medium' | 'high'; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number
+  size: number; gfx: 'smart' | 'low' | 'medium' | 'high'; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number; /** what two fingers on a trackpad, or on a mouse with a smooth top, do from above */ slide: 'zoom' | 'move'
   /** the share of the picture's points a fixed tier draws (Smart has its own) */
   share: number
   /** frames drawn a second at most, 0: as the screen shows */
@@ -135,7 +135,7 @@ export class Game {
   private drag: { x: number; y: number; gx: number; gy: number } | null = null
   private pan: { x: number; y: number; turn: boolean } | null = null
   private lastClick = { t: 0, kind: '' }; private lastHit = 0
-  private lastGroup = { t: 0, n: 0 }; private fingersAt = -1e9
+  private lastGroup = { t: 0, n: 0 }
   private pings: { x: number; y: number; t: number; c: [number, number, number] }[] = []
   flash = { gold: 0, food: 0, pop: 0 }; paid = { gold: 0, food: 0 }
   /** the unit whose row in a list lies under the pointer: marked in the field */
@@ -579,16 +579,16 @@ export class Game {
       // told by Safari alone)
       const lie = (ev as unknown as { wheelDeltaX?: number }).wheelDeltaX ?? 0, notch = ev.shiftKey && !ev.deltaY && !!lie && Math.round(lie * SCALE()) % 120 === 0 && lie !== -3 * ev.deltaX
       const e = notch ? { deltaX: 0, deltaY: ev.deltaX, deltaMode: ev.deltaMode, ctrlKey: ev.ctrlKey, clientX: ev.clientX, clientY: ev.clientY } as WheelEvent : ev
-      if (ev.shiftKey && !ev.ctrlKey && !this.hero && !this.eye.card && !notch && (ev.deltaX || Math.abs(ev.deltaY) < 90 && (ev as unknown as { wheelDeltaY?: number }).wheelDeltaY === -3 * ev.deltaY)) { this.eye.turn(-(Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY) * 0.12 * Math.PI / 180); return }
+      if (ev.shiftKey && !ev.ctrlKey && !this.hero && !this.eye.card && !notch && (ev.deltaX || (ev as unknown as { wheelDeltaY?: number }).wheelDeltaY === -3 * ev.deltaY)) { this.eye.turn(-(Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY) * 0.12 * Math.PI / 180); return }
       // (a trackpad: two fingers spread or slide; a wheel: notches)
-      const pinch = e.ctrlKey, now = performance.now(), count = notch ? -lie * SCALE() / 120 : notches(ev, SCALE())
-      if (!pinch && count === null) this.fingersAt = now
-      const fingers = !pinch && now - this.fingersAt < 400
+      const pinch = e.ctrlKey, count = notch ? -lie * SCALE() / 120 : notches(ev, SCALE(), isMac())
+      const fingers = !pinch && count === null
       if (this.hero) { this.led.wheel(e, pinch, fingers, count ?? 0); return }
       if (this.eye.card) { this.eye.show(null); return }
+      // (the original moves the land by two fingers. A mouse with a smooth top sends the very same, and its hand means to zoom)
+      if (fingers && this.set.slide === 'zoom') { if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) this.eye.zoom(slid(e.deltaY)); return }
       if (fingers) { const k = this.eye.perPixel * 1.5; this.eye.pan(e.deltaX * k, -e.deltaY * k); return }
-      // (the ground under the pointer stays there as one comes nearer)
-      this.eye.zoomAt(pinch ? Math.min(2, Math.max(-2, (e.deltaY * 0.0041) / 0.02528)) : count ?? 0, this.ground(e.clientX, e.clientY))
+      this.eye.zoom(pinch ? Math.min(2, Math.max(-2, (e.deltaY * 0.0041) / 0.02528)) : count ?? 0)
     }, { passive: false })
     // (Safari tells of two fingers' twist and spread itself, where others send a wheel: the twist turns the view in both modes, the
     // ground following the fingers; the spread zooms as a pinch does. VLKing.cpp: Turn += Twist, Step -= Pinch * 0.41)

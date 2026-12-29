@@ -1,20 +1,22 @@
 // What a wheel event is: notches of a mouse's wheel, or two fingers on a trackpad. Browsers do not say; the numbers tell.
 
-/** what a browser has divided its count of the wheel by (Firefox leaves it as it is) */
-export const SCALE = () => /Firefox/.test(navigator.userAgent) ? 1 : devicePixelRatio || 1
+export const isMac = () => /Mac/.test(navigator.userAgent)
+/** what a browser has divided its count of the wheel by (a Mac's, and Firefox, leave it as it is) */
+export const SCALE = () => /Firefox/.test(navigator.userAgent) || isMac() ? 1 : devicePixelRatio || 1
+/** two fingers' way in notches: 50 pixels are one, and a flick is no more than one a frame (as the original takes the wheel) */
+export const slid = (d: number) => Math.min(1, Math.max(-1, d / 50))
 
-/** how many notches of a mouse's wheel an event stands for (out is more), or null: two fingers. Windows counts 120 to a notch (a part of it for the
- *  finest wheels), hands over several at once when it is spun fast, and Chrome divides that by the screen's scale (`scale`); a Mac's wheel comes in
- *  steps of 4.000244, more of them the faster it turns; its trackpad in whole pixels, with three times as many of the old kind */
-export function notches(e: { deltaX: number; deltaY: number; deltaMode: number; wheelDeltaY?: number }, scale = 1): number | null {
-  const own = e.wheelDeltaY ?? 0, d = e.deltaY, most = (n: number) => Math.min(4, Math.max(-4, n))
-  if (e.deltaX) return null
+/** how many notches of a mouse's wheel an event stands for (out is more), or null: two fingers on a trackpad, or on a mouse with a smooth top (no
+ *  browser tells those two apart): whole pixels, with three times as many of the old kind, however fast. Windows counts 120 to a notch (a part of
+ *  it for the finest wheels), hands over several at once when it is spun fast, and Chrome divides that by the screen's scale (`scale`). A Mac sends
+ *  each notch with more pixels, and more notches than there were, the faster it turns: there it is one, as in the original */
+export function notches(e: { deltaX: number; deltaY: number; deltaMode: number; wheelDeltaY?: number }, scale = 1, mac = false): number | null {
+  const own = e.wheelDeltaY ?? 0, d = e.deltaY, most = (n: number) => Math.min(4, Math.max(-4, n)), slow = Math.abs(d) / 4.000244140625
+  if (mac && !e.deltaMode && d && (own && own % 120 === 0 && Math.abs(own + 3 * d) > 1 || !Number.isInteger(d) && Math.abs(slow - Math.round(slow)) < 1e-6)) return Math.sign(d)
+  if (e.deltaX || own && !e.deltaMode && Math.abs(own + 3 * d) <= 1) return null
   if (!d) return 0
   if (e.deltaMode) return most(e.deltaMode === 1 ? d / 3 : d)
-  const mac = Math.abs(d) / 4.000244140625
-  if (!Number.isInteger(d) && Math.abs(mac - Math.round(mac)) < 1e-6) return Math.sign(d) * Math.min(3, 0.75 * Math.sqrt(mac))
-  if (own === -3 * d && Math.abs(d) < 90) return null
-  return most(own ? Math.sign(d) * Math.abs(own) * scale / 120 : d * scale / 100)
+  return mac ? null : most(own ? Math.sign(d) * Math.abs(own) * scale / 120 : d * scale / 100)
 }
 
 /** a value on a spring that never swings past its goal: it sets off gently, and a second push while it moves adds to its speed instead of jerking it */

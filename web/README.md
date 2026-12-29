@@ -79,6 +79,8 @@ F1 lists all keys. The ones worth knowing:
 
 - Ctrl+W, T and N in an ordinary tab belong to the browser. They reach the game in the installed window, or in full screen in
   Chrome and Edge (F11 or Alt+Enter). Ctrl+1-6 work in Chrome and Edge tabs too; Shift or Alt+1-6 everywhere.
+- Telling a trackpad from a mouse with a smooth top (a Magic Mouse): both send the very same. So two fingers zoom from above, where the
+  original moves the map; Settings > Two fingers on a trackpad brings that back.
 - Turning the view by a two-finger twist: only Safari tells a page of it. Elsewhere Shift and a two-finger swipe turn it.
 - Quit where the page may not close itself: it shows in the installed game, or in a tab opened straight on it.
 - Changing the monitor's own resolution (Settings changes the points drawn, and the installed window's size), and frames faster than the screen.

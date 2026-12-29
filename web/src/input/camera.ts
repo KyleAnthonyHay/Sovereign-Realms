@@ -20,9 +20,8 @@ const ZOOM = 14
 /** the drawn bow's lens behind him, all the way in: of the open one */
 const BEHIND = 0.5
 const NEAR = 24, FAR = 680, ARM_NEAR = 6.5, ARM_FAR = 219
-/** a notch of the wheel makes the way to what is looked at so many times as long, near and far, from above and behind a hero. (The original's
- *  notch is a step on its zoom's own scale: 2 % close to the ground, 14 % at the usual height, 5 % far out. The owner found that unnatural) */
-export const NOTCH = 1.15
+/** a notch of the wheel on the zoom's own scale, from above and behind a hero (the original's ZoomStep and OverviewZoomStepScale) */
+export const NOTCH = 0.032 * 0.79, STEP = 0.032
 /** how wide the lenses are, across (degrees): from above, behind the hero */
 const OVER_LENS = 30, HERO_LENS = 40
 const D = Math.PI / 180, S21 = Math.tan(21 * D)
@@ -37,8 +36,8 @@ export class Eye {
   z = 0.18; private tz = 0.18; hz = 0.19
   angle: Angle = 2
   private tx = 0; private ty = 0; private tyaw = 0
-  /** the zoom runs on springs; `lx`, `ly`: what the view still has to go sideways to keep the ground under the pointer, in step with it */
-  private zs = new Spring(); private xs = new Spring(); private ys = new Spring(); private lx = 0; private ly = 0; private bs = new Spring(); private ds = new Spring()
+  /** the zoom runs on springs */
+  private zs = new Spring(); private bs = new Spring(); private ds = new Spring()
   private share = 1; private gz = 0; private rise = 0; private riseV = 0; private soft = NaN
   private aspect = 16 / 9; private whole = 0; private wholeKey = ''
   /** behind him: where he looks; `hlook` the mouse's share of the pitch (degrees, up is more) */
@@ -64,8 +63,6 @@ export class Eye {
   /** metres from the focus: the usual curve, and in the last quarter on out to where the whole map is in view */
   private far(z: number) { const d = mix(NEAR, FAR, z * z), w = this.wholeMap(); return w > FAR ? d + (w - FAR) * smooth(0.75, 1, z) : d }
   get dist() { return this.far(this.z) }
-  /** where the zoom is going, in metres */
-  get aimed() { return this.far(this.tz) }
   private back(d: number) {
     const z = Math.sqrt(clamp((d - NEAR) / (FAR - NEAR), 0, 1)); if (z <= 0.75 || this.wholeMap() <= FAR) return z
     let lo = 0.75, hi = 1; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (this.far(m) < d) lo = m; else hi = m }
@@ -73,6 +70,7 @@ export class Eye {
   }
   /** the hero's arm for his own zoom, and what bounds it now: a mount's size, a hall's walls */
   private armOf(z: number) { return mix(ARM_NEAR, ARM_FAR, z * z) }
+  private zOf(arm: number) { return Math.sqrt(clamp((arm - ARM_NEAR) / (ARM_FAR - ARM_NEAR), 0, 1)) }
   private least = 0; private most = 1e9
   /** nothing nearer behind him: the next notch is through his eyes */
   get nearest() { return this.hz <= 0.001 || this.armOf(this.hz) <= this.least * 1.001 || this.most <= ARM_NEAR }
@@ -101,21 +99,13 @@ export class Eye {
 
   go(x: number, y: number, now = false, dist?: number) { this.tx = x; this.ty = y; if (dist) this.tz = this.back(dist); if (now) { this.x = x; this.y = y; this.z = this.tz; this.halt(); this.gz = this.map.stand(x, y); this.rise = this.riseV = 0; this.soft = NaN } this.clampT() }
   pan(dx: number, dy: number) { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.tx += dx * c - dy * s; this.ty += dx * s + dy * c; this.clampT() }
-  private halt() { this.lx = this.ly = this.zs.v = this.xs.v = this.ys.v = 0 }
-  /** the wheel over a point of the ground, which stays where it is on the screen as one comes nearer */
-  zoomAt(n: number, at: { x: number; y: number } | null) {
-    const d = this.aimed; this.zoom(n)
-    const f = this.aimed / d; if (f > 0.999 || !at) return
-    const x = this.tx, y = this.ty, dx = (at.x - x) * (1 - f), dy = (at.y - y) * (1 - f), k = Math.min(1, (d * 0.25 * Math.max(1, Math.abs(n))) / Math.max(Math.hypot(dx, dy), 1e-6))
-    this.tx += dx * k; this.ty += dy * k; this.clampT(); this.lx -= this.tx - x; this.ly -= this.ty - y
-  }
-  /** the wheel, in notches (out is more) */
+  private halt() { this.zs.v = 0 }
+  /** the wheel, in notches (out is more): straight in on the middle of the view, and the same way out again */
   zoom(n: number) {
-    const f = NOTCH ** n
-    if (!this.hero) { this.tz = this.back(this.aimed * f); return }
+    if (!this.hero) { this.tz = clamp(this.tz + n * NOTCH, 0, 1); return }
     // (from where the arm is, not from where it would be without its bounds: no notch is spent on nothing)
-    const a = Math.max(this.armOf(this.hz), this.least); if (n > 0 && a >= this.most) return
-    const d = Math.min(a, this.most) * f; this.hz = n < 0 && d <= Math.max(this.least, ARM_NEAR) ? 0 : Math.sqrt(clamp((d - ARM_NEAR) / (ARM_FAR - ARM_NEAR), 0, 1))
+    const lo = this.zOf(this.least), hi = this.zOf(this.most); if (n > 0 && this.hz >= hi) return
+    const z = Math.min(hi, Math.max(lo, this.hz)) + n * STEP; this.hz = n < 0 && z <= lo + 1e-6 ? 0 : clamp(z, 0, 1)
   }
   /** how fast the keys move the view, metres a second */
   get pace() { return mix(14, 119, this.z) }
@@ -219,9 +209,7 @@ export class Eye {
       m.lookAt(p, aim, upw); q.setFromRotationMatrix(m)
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else {
-      // (the way to the pointer goes on the zoom's own spring; every other way goes as it always did)
-      const ox = this.x - this.lx, oy = this.y - this.ly; this.lx = this.xs.step(this.lx, 0, ZOOM, dt); this.ly = this.ys.step(this.ly, 0, ZOOM, dt)
-      this.x = ox + (this.tx - ox) * ease(13) + this.lx; this.y = oy + (this.ty - oy) * ease(13) + this.ly; this.z = this.z === this.tz && !this.zs.v ? this.z : this.back(Math.exp(this.zs.step(Math.log(this.dist), Math.log(this.aimed), ZOOM, dt))); this.yaw += (this.tyaw - this.yaw) * ease(9)
+      this.x += (this.tx - this.x) * ease(13); this.y += (this.ty - this.y) * ease(13); this.z = clamp(this.zs.step(this.z, this.tz, ZOOM, dt), 0, 1); this.yaw += (this.tyaw - this.yaw) * ease(9)
       // far out the focus goes to the middle of the map
       const e = this.wholeMap() > FAR ? smooth(0.75, 1, this.z) : 0, X = this.x * (1 - e), Y = this.y * (1 - e), dist = this.dist
       const g = Math.max(0, this.map.stand(X, Y)); this.gz += (g - this.gz) * ease(mix(6, 2.5, this.z))
