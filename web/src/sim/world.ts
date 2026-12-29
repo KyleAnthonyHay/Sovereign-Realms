@@ -804,8 +804,10 @@ export class World {
   ball(team: number, x: number, y: number, z: number, x1: number, y1: number, z1: number, T: number, arc: number, from: number) { this.shots.push({ id: this.uid++, kind: 'ball', team, x0: x, y0: y, z0: z, x1, y1, z1, t: 0, T, arc, target: 0, building: false, dmg: 0, vsB: 0, from }) }
   /** an arrow's next stretch: it strikes the first foe or hull of the other side on it, or whatever stands there, its own side's walls too; what it misses it flies past; true: it is spent */
   private flight(s: Shot): boolean {
+    if (s.t > 6) return true
     const t1 = s.t / s.T, t0 = Math.max(0, (s.t - DT) / s.T), dx = s.x1 - s.x0, dy = s.y1 - s.y0, at = (t: number) => s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
     const ax = s.x0 + dx * t0, ay = s.y0 + dy * t0, bx = s.x0 + dx * t1, by = s.y0 + dy * t1, ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey || 1e-9, az = at(t0), ez = at(t1) - az
+    if (az < -300) return true
     const L = this.lines, path = L.trace(ax, ay, az, ex, ey, ez, s.t < 0.5 ? s.from : 0)
     const hull = this.ships.length ? hullOnPath(this, s.team, ax, ay, az, ex, ey, ez) : null
     const guard = L.guardOn(s.team, ax, ay, az, ex, ey, ez)
@@ -817,7 +819,7 @@ export class World {
     }
     this.forAround((ax + bx) / 2, (ay + by) / 2, Math.sqrt(l2) / 2 + 2.5, 1 - s.team, test)
     for (const u of this.decks) test(u)
-    if (stop > 1) return s.t > (s.free ? 6 : s.T + 6) || az + ez < -5
+    if (stop > 1) return false
     const x = ax + ex * stop, y = ay + ey * stop, z = az + ez * stop
     if (hit) { this.hurt(hit, s.dmg, s.team, s.from, true); this.emit({ e: 'arrowHit', x, y, z }); return true }
     if (guard && guard.f === stop) { L.hitGuard(s, guard.b, guard.i, x, y, z); return true }

@@ -15,6 +15,14 @@ const start = () => {
   const run = (n = 1) => { while (n-- > 0) { o.step(); w.step() } }
   return { w, u, x, y, set, run }
 }
+test('a missed arrow goes past its mark but never flies for over six seconds', () => {
+  const { w, u, x, y, run } = start()
+  w.atGround(0, x, y, 300, x + 5, y, 1, 1, u.id)
+  const s = w.shots[0]
+  s.z1 = s.z0; s.arc = 0; s.t = 5.94
+  run(); assert.equal(w.shots.length, 1)
+  run(); assert.equal(w.shots.length, 0)
+})
 test('an accepted rest moves the physical shot, while a remote or malformed rest is ignored', () => {
   const { u, w, x, y, run, set } = start(), view: BowView = [0, 0, 1.65, 0.52, -0.25, 1.47]
   set([0, 0, 1.65, 6, 0, 1.6]); run(); assert.equal(u.ctrl?.view, undefined)
