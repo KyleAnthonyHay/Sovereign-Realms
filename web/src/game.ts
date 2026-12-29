@@ -755,6 +755,7 @@ export class Game {
   frame(dt: number) {
     const w = this.world
     playPad(this, dt)
+    if (this.paused) this.stalled = 0      // (stopped by the host: nobody is waited for)
     if (!this.paused) {
       const link = this.link, late = link.behind, now = performance.now()
       this.led.before()
