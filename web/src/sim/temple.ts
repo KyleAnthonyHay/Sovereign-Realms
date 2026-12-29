@@ -40,12 +40,26 @@ export class Temples {
     return null
   }
   shut(b: Building) { return this.gates[b.team].travel < 0.5 }
+  /** Both leaves pivot with their boxes (VLCastleGate::Position). */
+  panel(b: Building, x: number, y: number, z: number, r = 0) {
+    if (Math.abs(x) > 2.2 + r || Math.abs(y - TEMPLE.door) > 2.2 + r || z < b.z + TEMPLE.floor || z > b.z + TEMPLE.floor + 4.8) return false
+    const g = this.gates[b.team], angle = g.swing * Math.PI / 2 * smoothstep(g.travel)
+    for (const side of [-1, 1]) {
+      const c = cos(angle), s = -side * sin(angle), a = x - side * 1.725, d = y - 5.775
+      const u = Math.max(0, Math.abs(a * c + d * s + side * 0.825) - 0.9), v = Math.max(0, Math.abs(d * c - a * s - 0.075) - 0.15)
+      if (u * u + v * v <= r * r + 1e-12) return true
+    }
+    return false
+  }
   /** may he set foot there: null where no Temple stands */
   steps(u: Unit, X: number, Y: number): boolean | null {
     const t = this.at(X, Y)
     if (!t) return null
     const was = localOf(t.b, u.x, u.y)
-    if (this.shut(t.b) && Math.abs(t.x) < 2.3 && Math.abs(t.z - TEMPLE.door) < 0.35 && Math.abs(t.z - TEMPLE.door) < Math.abs(was.z - TEMPLE.door)) { this.push(u, t.b, was.z); return false }
+    if (u.ctrl) {
+      const z = u.z + u.jump + 0.85, r = u.on || u.fly ? 0.73 : 0.4
+      if (this.panel(t.b, t.x, t.z, z, r) && !this.panel(t.b, was.x, was.z, z, r)) return false
+    } else if (this.shut(t.b) && Math.abs(t.x) < 2.3 && Math.abs(t.z - TEMPLE.door) < 0.35 && Math.abs(t.z - TEMPLE.door) < Math.abs(was.z - TEMPLE.door)) { this.push(u, t.b, was.z); return false }
     return free(t.x, t.z) || !free(was.x, was.z)
   }
   /** a man of the house whose way leads through opens the door himself; so does anyone for a hero on his way out to a mount */
@@ -77,7 +91,7 @@ export class Temples {
       if (g.hold <= 0) for (const u of this.w.units) {
         // (it does not close on one who stands in it)
         if (u.dead || u.rider || Math.abs(u.x - b.x) > 14 || Math.abs(u.y - b.y) > 14) continue
-        const l = localOf(b, u.x, u.y), y = l.z - TEMPLE.door, along = -y * g.swing, x = Math.abs(l.x), dz = u.z - b.z - TEMPLE.floor
+        const l = localOf(b, u.x, u.y), y = l.z - TEMPLE.door, along = y * g.swing, x = Math.abs(l.x), dz = u.z - b.z - TEMPLE.floor
         if (x < 2.05 && Math.abs(dz) < 2.4 && (Math.abs(y) < 1.05 || (along >= 0 && (1.725 - x) * (1.725 - x) + along * along < 6.0025))) { g.hold = 0.45; break }
       }
       g.travel = Math.min(1, Math.max(0, g.travel + DT * (g.hold > 0 ? 1.55 : -1.25)))

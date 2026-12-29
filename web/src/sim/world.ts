@@ -12,6 +12,8 @@ import { Drops } from './drop.ts'
 import { MOUNT, Mounts, type Fly } from './mounts.ts'
 import { Fight } from './fight.ts'
 import { arcOf as bend } from './hands.ts'
+import { steer } from './motion.ts'
+import { Solids, bodyRadius, stepHeight } from './solids.ts'
 import { Roofs } from './roofs.ts'
 import { FREE, LINE, Lines, TALL, WALL, LOOKOUT } from './line.ts'
 import { Siege } from './siege.ts'
@@ -47,6 +49,8 @@ export interface Unit {
   id: number; team: number; kind: UnitKind; r: Troop; x: number; y: number; z: number; px: number; py: number; pz: number; pj: number; yaw: number; pyaw: number
   /** the building whose roof he is on, 0: none */
   roof: number
+  /** standing on a prop, or the peak of a horse's jump */
+  prop?: boolean; peak?: number
   vx: number; vy: number; hp: number; dead: number; order: Order; queue: Order[]; stance: Stance; target: number; homeX: number; homeY: number
   cool: number; swing: number; struck: boolean; aimYaw: number; look: number; stuck: number; hurtAt: number; seenAt: number; working: boolean; running: boolean
   wx: number; wy: number; wayAt: number; platoon: number; ctrl: { x: number; y: number; run: boolean; hit: boolean; alt: boolean; yaw: number; far: number; k: number; look?: boolean; eyes?: boolean; aim?: [number, number, number] | null } | null; jump: number; vz: number; attackers: number
@@ -157,6 +161,7 @@ export class World {
   readonly stones = new Stones(this)
   readonly practice = new Practice(this)
   readonly temples = new Temples(this)
+  readonly solids: Solids
   readonly roofs = new Roofs(this)
   readonly pads = new Pads(this)
   /** sight, a cell of two metres: [team] 1 = in sight now; explored stays */
@@ -212,6 +217,7 @@ export class World {
     if (opt.trees) this.plantTrees(opt.trees)
     if (opt.crowns) this.crowns = opt.crowns
     if (opt.fells) this.fells = opt.fells
+    this.solids = new Solids(this)
     const s0 = map.meta.teams[0].start
     warm(this.nav, this.nav.near(s0[0], s0[1]))
     this.region = this.nav.region[this.nav.near(s0[0], s0[1])]
@@ -262,7 +268,7 @@ export class World {
     if (!q) return
     const cells: number[] = []
     const top = this.map.ground(x, y) + TALL[m] * s
-    n.rect(x, y, q[0] * s, q[1] * s, yaw, (k) => { n.solid[k]++; cells.push(k); this.lines.tops.set(k, top) })
+    n.rect(x, y, q[0] * s, q[1] * s, yaw, (k) => { n.solid[k]++; cells.push(k); if (m in TALL) this.lines.tops.set(k, top) })
     if (/Boulder/.test(m)) this.works.rocks.push({ x, y, r: Math.max(q[0], q[1]) * s, cells, up: true, prop: i })
   }
   private plantTrees(t: Float32Array) {
@@ -1091,9 +1097,15 @@ export class World {
     u.cool = Math.max(0, u.cool - DT)
     if ((u.kind === 'king' || u.kind === 'jonathan') && this.time - u.hurtAt > RULES.restDelay) u.hp = Math.min(r.hp, u.hp + r.hp * RULES.restRate * DT)
     const mount = u.on ? this.unit(u.on) : null
-    if (u.fly?.air) return this.mounts.fly(u, u)
+    if (u.fly?.air) { if (u.ctrl) this.hands.blow(u); return this.mounts.fly(u, u) }
     if (mount?.fly?.air) { if (u.ctrl) this.hands.blow(u); else if (u.swing >= 0) u.swing = -1; return this.mounts.fly(u, mount) }
-    if (u.jump > 0 || u.vz > 0) { u.jump += u.vz * DT; u.vz -= (u.on ? MOUNT.fall : 15.68) * DT; const low = u.kind === 'spy' && u.ctrl && u.vz <= 0 && !u.roof ? this.crown(u, u.jump - u.vz * DT * 2) : 0; u.perch = low; if (u.jump <= low) { u.jump = low; u.vz = 0 } }
+    if (u.jump > 0 || u.vz > 0) {
+      const g = u.on ? MOUNT.fall : 15.68, prev = u.jump
+      u.jump += (u.vz - 0.5 * g * DT) * DT; u.vz -= g * DT
+      const low = u.kind === 'spy' && u.ctrl && u.vz <= 0 && !u.roof ? this.crown(u, Math.max(prev, u.jump)) : 0
+      u.perch = low
+      if (u.jump <= low) { u.jump = low; u.vz = 0 }
+    }
     if (u.bow && !u.ctrl && !(u.bow === 5 && u.kind === 'longbowman' && u.target + u.moveTarget + (u.order.t === 'attack' ? 1 : 0))) { u.bow = u.was = 0; u.swing = -1 }
     let gx = 0, gy = 0, want = 0          // the way he heads and how fast
     let shot: Unit | null = null
@@ -1272,12 +1284,12 @@ export class World {
   rescue(u: Unit) {
     if (u.on || u.fly) { u.safeAt = this.time; return }
     // (left upon a roof by the hand that led him there: down again after a moment)
-    if (u.roof) { if (u.ctrl) u.safeAt = this.time; else if (this.time - u.safeAt > 2) this.put(u, u.safeX, u.safeY); return }
+    if (u.roof || u.prop) { if (u.ctrl) u.safeAt = this.time; else if (this.time - u.safeAt > 2) this.put(u, u.safeX, u.safeY); return }
     if ((this.tick + u.id) % 4 || u.jump > 0) return
     const n = this.nav, k = n.cell(u.x, u.y), g = n.region[k], off = this.time - u.safeAt
     if (g && this.joined(g, this.landAt(g))) { u.safeX = u.x; u.safeY = u.y; u.safeAt = this.time } else if (off > (u.ctrl ? (g && !this.drops.fine(g) ? 6 : 1e9) : 20) || (off > 0.7 && !n.free(k) && this.deep(u.x, u.y) > 1.2)) this.put(u, u.safeX, u.safeY)
   }
-  private put(u: Unit, x: number, y: number) { u.x = u.px = u.heldX = x; u.y = u.py = u.heldY = y; u.z = u.pz = this.map.stand(x, y); u.vx = u.vy = u.jump = u.pj = u.vz = u.roof = 0; u.over = undefined; u.safeAt = this.time }
+  private put(u: Unit, x: number, y: number) { u.x = u.px = u.heldX = x; u.y = u.py = u.heldY = y; u.z = u.pz = this.map.stand(x, y); u.prop = false; u.vx = u.vy = u.jump = u.pj = u.vz = u.roof = 0; u.over = undefined; u.safeAt = this.time }
 
   /** the next corner of the march he is on */
   private way(u: Unit, o: { way?: [number, number][]; x: number; y: number }): [number, number] | null {
@@ -1426,9 +1438,12 @@ export class World {
     let vx = 0, vy = 0
     if (want && L > 0.01) { vx = (gx / L) * want; vy = (gy / L) * want }
     if (want && this.map.water(u.x, u.y) > -50) { const k = wadePace(this, u, vx, vy); vx *= k; vy *= k }
-    const a = Math.min(1, DT * 9)
-    u.vx += (vx - u.vx) * a; u.vy += (vy - u.vy) * a
-    if (!want && hyp(u.vx, u.vy) < 0.15) u.vx = u.vy = 0
+    if (u.ctrl && !r.siege) steer(u, vx, vy, Math.min(1, L))
+    else {
+      const a = Math.min(1, DT * 9)
+      u.vx += (vx - u.vx) * a; u.vy += (vy - u.vy) * a
+      if (!want && hyp(u.vx, u.vy) < 0.15) u.vx = u.vy = 0
+    }
     u.running = !!u.on || hyp(u.vx, u.vy) > r.walk * 1.2
     let dx = u.vx * DT, dy = u.vy * DT
     // shoulder room
@@ -1451,7 +1466,22 @@ export class World {
     if (u.stuck > 0 && u.stuck % 20 === 0) u.wayAt = -99
     if (u.ctrl && this.mounts.flying(u)) return
     if (u.roof) { this.roofs.settle(u); return }
-    const z = this.floor(u.x, u.y), from = u.z
+    let z = this.floor(u.x, u.y)
+    const from = u.z
+    if (u.ctrl || u.prop) {
+      const h = stepHeight(u), feet = u.z + u.jump, a = this.solids.above(u.x, u.y, Math.max(feet + (u.jump ? 0 : h), u.pz + (u.pj ?? 0)), bodyRadius(u), u.kind === 'spy')
+      if (u.vz > 0 && feet + 1.9 > a.lid) { u.jump = Math.max(0, a.lid - 1.9 - u.z); u.vz = 0 }
+      const was = u.prop
+      u.prop = a.top > z + 0.001
+      if (u.prop) z = a.top
+      if (was || u.prop || from - z > 1.5 && !u.over) {
+        const rise = z - from
+        if (rise < -h && this.mounts.over(u)) return
+        if (u.jump > 0 || rise < -h) { u.jump = Math.max(0, u.jump - rise); u.pj -= rise; u.pz += rise }
+        u.z = z
+        return
+      }
+    }
     u.z += (z - u.z) * Math.min(1, DT * 12)
     if (Math.abs(z - u.z) > 1.5) u.z = z
     // (in the air he keeps his own way: the ground's bumps under him are not his)
@@ -1469,15 +1499,26 @@ export class World {
   private shift(u: Unit, dx: number, dy: number, leap = false) {
     if (u.roof) { this.roofs.step(u, dx, dy); return }
     if (u.over) { this.drops.step(u, dx, dy); return }
-    const n = this.nav, k = n.cell(u.x, u.y)
-    const go = (X: number, Y: number) => { const q = n.cell(X, Y), t = this.temples.steps(u, X, Y); if (t === false) return false; if (t === null && q !== k && !n.steps(k, q)) { const l = leap ? n.ledge(k, q) : 0; if (l ? !this.leap(u, l, X, Y) : !((u.on || u.fly) && this.mounts.hop(u, X, Y))) return false } u.x = X; u.y = Y; return true }
-    if (go(u.x + dx, u.y + dy) || (u.ctrl && this.drops.off(u, u.x + dx, u.y + dy))) return
+    const n = this.nav, k = n.cell(u.x, u.y), S = this.solids
+    const blocked = (X: number, Y: number) => u.ctrl && S.blocked(u.x, u.y, X, Y, u.z + u.jump, bodyRadius(u), u.jump ? 0 : stepHeight(u))
+    const go = (X: number, Y: number) => {
+      if (blocked(X, Y)) return false
+      const q = n.cell(X, Y), t = this.temples.steps(u, X, Y)
+      if (t === false) return false
+      if (t === null && q !== k && !n.steps(k, q)) {
+        const prop = u.ctrl && (S.cells.has(k) || S.cells.has(q)) && n.open[q] && n.solid[q] <= (S.cells.get(q) ?? 0) && this.floor(X, Y) <= u.z + u.jump + stepHeight(u)
+        const l = leap ? n.ledge(k, q) : 0
+        if (!prop && (l ? !this.leap(u, l, X, Y) : !((u.on || u.fly) && this.mounts.hop(u, X, Y)))) return false
+      }
+      u.x = X; u.y = Y; return true
+    }
+    if (go(u.x + dx, u.y + dy) || (u.ctrl && !blocked(u.x + dx, u.y + dy) && this.drops.off(u, u.x + dx, u.y + dy))) return
     if (Math.abs(dx) > Math.abs(dy) ? go(u.x + dx, u.y) || go(u.x, u.y + dy) : go(u.x, u.y + dy) || go(u.x + dx, u.y)) return
-    if (n.solid[k]) { const q = n.near(u.x, u.y, this.landAt(n.region[k])); if (q >= 0) { u.x += Math.sign(n.cx(q) - u.x) * 0.15; u.y += Math.sign(n.cy(q) - u.y) * 0.15 } }
+    if (n.solid[k] && !(u.ctrl && S.cells.has(k))) { const q = n.near(u.x, u.y, this.landAt(n.region[k])); if (q >= 0) { u.x += Math.sign(n.cx(q) - u.x) * 0.15; u.y += Math.sign(n.cy(q) - u.y) * 0.15 } }
   }
 
   /** a push by his own strength: the lion's spring */
-  nudge(u: Unit, dx: number, dy: number, air: boolean) { const x = u.x, y = u.y; if (air) { if (this.roofs.under(x + dx, y + dy, u.z).z < u.z + 0.4) { u.x += dx; u.y += dy } } else this.shift(u, dx, dy); return hyp(u.x - x, u.y - y) > hyp(dx, dy) * 0.4 }
+  nudge(u: Unit, dx: number, dy: number, air: boolean) { const x = u.x, y = u.y; if (air) { if (!this.solids.blocked(x, y, x + dx, y + dy, u.z, bodyRadius(u)) && this.roofs.under(x + dx, y + dy, u.z).z < u.z + 0.4) { u.x += dx; u.y += dy } } else this.shift(u, dx, dy); return hyp(u.x - x, u.y - y) > hyp(dx, dy) * 0.4 }
 
   // ---------------------------------------------------------------- the whole step
   step() {

@@ -49,6 +49,7 @@ export class Works {
       const r = this.rocks[-1 - i]
       r.up = false; this.gone.push(r.prop)
       for (const q of r.cells) w.nav.solid[q]--
+      w.solids.remove(r.cells)
       w.navVersion++
       w.emit({ e: 'rockfall', x: r.x, y: r.y, z: u.z, id: r.prop })
     } else { w.treeUp[i] = 0; const q = w.nav.cell(k.x, k.y); w.nav.slow[q] = Math.max(0, w.nav.slow[q] - 40); w.emit({ e: 'timber', x: k.x, y: k.y, z: u.z, id: i, yaw: atan2(k.y - u.y, k.x - u.x) }) }

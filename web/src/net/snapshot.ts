@@ -19,7 +19,7 @@ export interface Roots { w: World; o: Orders; ais: Commander[]; more?: unknown }
  *  The land and what stands on it from the start; the walking grid but for its walls and its slow ground; the sea and its slips;
  *  the sight's heights and its memory of single eyes (the same with it or without); the commander's chart and character;
  *  what the last step told the screen */
-const REBUILT = ['w.map', 'w.trees', 'w.crowns', 'w.fells', 'w.nav.open', 'w.nav.conn', 'w.nav.region', 'w.nav.hop', 'w.nav.foot', 'w.nav.size', 'w.fleet.sea', 'w.eyes.h', 'w.eyes.kept', 'w.eyes.tmp', 'w.events', 'w.shores', 'ais.0.chart', 'ais.0.p', 'ais.1.chart', 'ais.1.p']
+const REBUILT = ['w.map', 'w.solids', 'w.trees', 'w.crowns', 'w.fells', 'w.nav.open', 'w.nav.conn', 'w.nav.region', 'w.nav.hop', 'w.nav.foot', 'w.nav.size', 'w.fleet.sea', 'w.eyes.h', 'w.eyes.kept', 'w.eyes.tmp', 'w.events', 'w.shores', 'ais.0.chart', 'ais.0.p', 'ais.1.chart', 'ais.1.p']
 
 type Any = Record<string, unknown>
 const TYPED = [Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array] as const
@@ -139,6 +139,7 @@ export function put(snap: Snap, r: Roots, older = false) {
     else if (kind === 3) { const m = o as Set<unknown>; m.clear(); for (let k = 1; k < n.length; k++) m.add(get(n[k])) }
     else { const keys = shapes[n[1] as number]; for (let k = 0; k < keys.length; k++) (o as Any)[keys[k]] = get(n[k + 2]) }
   }
+  for (const rock of r.w.works.rocks) if (!rock.up) r.w.solids.remove(rock.cells)
   for (const [i, k, v] of lacks) (made[i] as Any)[k] = v
 }
 

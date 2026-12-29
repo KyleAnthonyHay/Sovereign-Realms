@@ -21,7 +21,6 @@ const STEPS = [3, 0, 0, 4.5, 0, -4.5, 6, 0, 4.5, 4.5, 4.5, -4.5, 0, 9, 0, -9, 10
 const TURNS = [0, 30, -30, 60, -60], NEARER = [1, 0.75, 0.5]
 /** what an arrow met */
 export const FREE = 0, GROUND = 1, WALL = 2, TRUNK = 3, THING = 4
-const G = 8
 /** a watch tower's archers' floor (watch_tower.py: 10.5 m; the slab 8 m across, the shaft under it 6.4) */
 export const LOOKOUT = BUILDINGS.tower.muzzle! - 1.35
 
@@ -30,25 +29,14 @@ export class Lines {
   /** the building met last */
   house: Building | null = null
   private near: Building[] = []
-  /** the trunks by squares of eight metres */
-  private trunks: number[][] = []; private planted: Float32Array | null = null; private across = 0
-  /** the tops of the stones, carts and houses of the map, by the cell */
+  /** the tops of the harbour structures and wells of the map, by the cell */
   readonly tops = new Map<number, number>()
   constructor(w: World) { this.w = w }
 
-  private plant() {
-    const T = this.w.trees, H = this.w.map.half, n = (this.across = Math.ceil((2 * H) / G))
-    this.planted = T; this.trunks = []
-    for (let i = 0; i * 3 < T.length; i++) {
-      const r = Math.min(0.5, T[i * 3 + 2]) + LINE.thick
-      for (let j = Math.floor((T[i * 3 + 1] - r + H) / G); j <= Math.floor((T[i * 3 + 1] + r + H) / G); j++) for (let k = Math.floor((T[i * 3] - r + H) / G); k <= Math.floor((T[i * 3] + r + H) / G); k++) if (j >= 0 && k >= 0 && j < n && k < n) (this.trunks[j * n + k] ??= []).push(i)
-    }
-  }
   /** makes ready for a stretch of a way: the buildings about it, but the one it comes out of */
   along(x0: number, y0: number, x1: number, y1: number, but = 0) {
     const w = this.w, L = this.near, x = (x0 + x1) / 2, y = (y0 + y1) / 2, R = hyp(x1 - x0, y1 - y0) / 2 + 20
     L.length = 0
-    if (this.planted !== w.trees) this.plant()
     for (const b of w.buildings) if (b.id !== but && b.kind !== 'mine' && Math.abs(b.cx - x) < R && Math.abs(b.cy - y) < R) L.push(b)
   }
   /** a watch tower is open round its lookout: shaft, slab, two rails with air between them, corner piers, roof */
@@ -68,21 +56,41 @@ export class Lines {
     // (rails, sheaves and troughs: arrows pass over and between them)
     const h = (T.s.charCodeAt(j * T.n + i) - 48) / 4; return h < 1.4 ? Math.min(h, 0.8) : h
   }
+  /** First contact with the map, shared by the crosshair, arrows and short sight checks. */
+  trace(x: number, y: number, z: number, dx: number, dy: number, dz: number, but = 0, skipInside = false) {
+    const w = this.w, n = Math.max(1, Math.ceil(hyp(dx, dy, dz) / 0.22)), p = w.solids.first(x, y, z, dx, dy, dz, skipInside)
+    this.along(x, y, x + dx, y + dy, but)
+    let skip = skipInside && !!this.at(x, y, z, 0, false)
+    for (let i = 1; i <= n; i++) {
+      const f = i / n
+      if (p && f >= p.t) return { f: p.t, what: this.material(p.hit), wet: false }
+      const X = x + dx * f, Y = y + dy * f, Z = z + dz * f, sea = w.map.water(X, Y)
+      const what = this.at(X, Y, Z, 0, false), wet = Z < sea && sea > w.map.ground(X, Y)
+      if (!what) skip = false
+      if (wet || (what && !skip)) return { f, what: wet ? FREE : what, wet }
+    }
+    return null
+  }
+  private material(p: { portal: boolean; prop: number; tree: number }) {
+    if (p.portal) {
+      const [mx, my] = this.w.map.meta.props[p.prop].p
+      for (const b of this.w.buildings) if (b.kind === 'mine' && hyp(b.x - mx, b.y - my) < 2) { this.house = b; return WALL }
+    }
+    return p.tree >= 0 ? TRUNK : THING
+  }
   /** what stands at this point of the way */
-  at(x: number, y: number, z: number, thick = 0): number {
+  at(x: number, y: number, z: number, thick = 0, props = true): number {
     const w = this.w, k = w.nav.cell(x, y)
     if (z - thick <= w.map.ground(x, y)) return GROUND
+    const temple = w.temples.at(x, y)
+    if (temple && w.temples.panel(temple.b, temple.x, temple.z, z, thick)) { this.house = temple.b; return WALL }
     if (w.nav.solid[k]) {
       for (const b of this.near) if ((b.kind === 'tower' && b.done ? this.lookout(b, x, y, z) : z < b.z + this.top(b, x, y) * Math.max(0.15, b.built)) && w.gapTo(b, x, y) <= 0) { this.house = b; return WALL }
       const top = this.tops.get(k)
       if (top !== undefined && z < top) return THING
     }
-    const n = this.across, H = w.map.half, i = Math.floor((x + H) / G), j = Math.floor((y + H) / G), l = i < 0 || j < 0 || i >= n || j >= n ? undefined : this.trunks[j * n + i], C = w.crowns
-    if (l && C.length) for (const q of l) {
-      if (!w.treeUp[q]) continue
-      const T = w.trees, dx = T[q * 3] - x, dy = T[q * 3 + 1] - y, r = Math.min(0.5, T[q * 3 + 2]) + thick
-      if (dx * dx + dy * dy < r * r && z < w.map.ground(T[q * 3], T[q * 3 + 1]) + C[q * 2] * 0.7) return TRUNK
-    }
+    const p = props && w.solids.ray(x, y, z, thick)
+    if (p) return this.material(p)
     return FREE
   }
   /** is the arc from a bow there to that point free, or the first thing on it the mark itself (`from`: the tower she stands on) */
@@ -227,4 +235,4 @@ export class Lines {
 /** walls that give stone chips and a dull knock (VLDestruction.cpp, IsStone) */
 const STONE_WALLS = new Set<BuildingKind>(['castle', 'tower', 'cattower', 'treasury', 'church', 'mine'])
 /** what stands on the map and stops an arrow, metres over the ground */
-export const TALL: Record<string, number> = { SM_RD_Boulder_A: 0.92, SM_RD_Boulder_B: 1.23, SM_RD_Boulder_C: 1.15, SM_Port_Warehouse: 8, SM_Port_Crane: 8.5, SM_Well: 3.5, SM_RD_GoldCart: 1.46 }
+export const TALL: Record<string, number> = { SM_Port_Warehouse: 8, SM_Port_Crane: 8.5, SM_Well: 3.5 }

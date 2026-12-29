@@ -15,7 +15,7 @@ export class Drops {
   /** one step of the fall, or of the slide down the bank: false if something stands in the way */
   private go(b: Body, vx: number, vy: number): boolean {
     const m = this.w.map, n = this.w.nav, X = b.x + vx * DT, Y = b.y + vy * DT, z = m.stand(X, Y), rise = z - b.z
-    if (n.solid[n.cell(X, Y)] || this.w.temples.at(X, Y) || (rise > b.jump && rise > STEP)) return false
+    if (this.w.solids.blocked(b.x, b.y, X, Y, b.z + b.jump, 0.4) || n.solid[n.cell(X, Y)] || this.w.temples.at(X, Y) || (rise > b.jump && rise > STEP)) return false
     b.jump = Math.max(0, b.jump - rise); b.x = X; b.y = Y; b.z = z
     return true
   }
@@ -26,7 +26,7 @@ export class Drops {
       if (!this.go(b, vx, vy)) return 0
       const k = n.cell(b.x, b.y)
       if (b.jump <= 0 && n.free(k)) return n.region[k]
-      if (b.jump > 0 || b.vz > 0) { b.jump += b.vz * DT; b.vz -= FALL * DT; if (b.jump <= 0) b.jump = b.vz = 0 }
+      if (b.jump > 0 || b.vz > 0) { b.jump += (b.vz - 0.5 * FALL * DT) * DT; b.vz -= FALL * DT; if (b.jump <= 0) b.jump = b.vz = 0 }
     }
     return 0
   }
@@ -58,7 +58,12 @@ export class Drops {
     const v = Math.sqrt(vx * vx + vy * vy), k = v < 1.2 ? 1.2 / Math.max(v, 0.01) : 1
     if (v < 0.3) return false
     vx *= k; vy *= k
-    if (!this.good(u, vx, vy)) return false
+    if (!this.good(u, vx, vy)) {
+      // A sprint may overshoot a narrow shelf. Try the walking pace before refusing the drop.
+      if (v <= u.r.walk) return false
+      vx *= u.r.walk / v; vy *= u.r.walk / v
+      if (!this.good(u, vx, vy)) return false
+    }
     u.over = [vx, vy]
     return this.step(u, 0, 0)
   }

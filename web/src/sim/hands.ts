@@ -4,6 +4,7 @@ import { atan2, cos, hyp, sin } from '../core/det.ts'
 import type { UnitKind } from '../core/rules.ts'
 import { DT, drawOf, turn, type Building, type Shot, type Unit, type World } from './world.ts'
 import { DUMMY, dummiesOf } from './dummies.ts'
+import { launch } from './motion.ts'
 import { GROUND } from './line.ts'
 
 /** the three cuts, one after the other: how long, when the blow lands, from when the next may follow on (shares of it) */
@@ -69,17 +70,17 @@ export class Hands {
     if (w.temples.guard(u)) return
     if (r.siege) { w.stones.drive(u); return }
     this.blow(u)
-    const aim = u.on && !this.turnsHorse(u) ? null : this.facing(u)
+    const aim = u.on && u.r.ranged && !this.turnsHorse(u) ? null : this.facing(u)
     if (aim !== null) u.yaw = turn(u.yaw, aim, (u.bow && u.bow < 5 ? BOW_TURN : TURN) * DT)
-    else if (m > 0.1) u.yaw = turn(u.yaw, atan2(c.y, c.x), 11 * DT)
+    else if (m > 0.2) u.yaw = turn(u.yaw, atan2(c.y, c.x), 620 * Math.PI / 180 * DT)
     else if (c.look && !u.on) u.yaw = turn(u.yaw, c.yaw, 9.4248 * DT)        // (standing with the glass up he turns with it)
-    w.travel(u, c.x, c.y, m > 0.1 ? (u.bow && u.bow < 5 ? (u.on ? (c.run ? r.run : r.walk) : r.walk * 0.2) : c.look ? r.walk * 0.6 : c.run ? r.run : r.walk) : 0)
+    w.travel(u, c.x, c.y, m > 0.2 ? (u.bow && u.bow < 5 ? (u.on ? (c.run ? r.run : r.walk) : r.walk * 0.2) : c.look ? r.walk * 0.6 : c.run ? r.run : r.walk) : 0)
     w.rescue(u)
     u.homeX = u.x; u.homeY = u.y
     if (!u.on && !u.fly) w.fleet.tryHero(u)
   }
   /** the way he is to face for his blow, his shot or his eyes (null: the way he goes) */
-  facing(u: Unit): number | null { const c = u.ctrl!; return u.bow && u.bow < 5 && u.swing >= 0 ? this.bearing(u) : c.eyes || this.of(u).face > 0 ? c.yaw : null }
+  facing(u: Unit): number | null { const c = u.ctrl!; return u.bow && u.bow < 5 && u.swing >= 0 ? this.bearing(u) : c.eyes ? c.yaw : this.of(u).face > 0 ? u.aimYaw : null }
   /** a horse that stands turns with the bow drawn on its back; one that runs goes on where it is going */
   private turnsHorse(u: Unit) { return u.bow > 0 && u.bow < 5 && u.swing >= 0 && !u.fly && !this.w.unit(u.on)?.fly && hyp(u.vx, u.vy) < 1.5 }
   /** his blow or his shot, if he is at one */
@@ -88,7 +89,7 @@ export class Hands {
     if (h.wait && !c.alt && (u.r.ranged || !c.hit)) h.wait = false
     h.face = Math.max(0, h.face - DT)
     // on the lion the left button is the lion's, the right the rider's own
-    if (lion && c.hit) w.mounts.pounce(u)
+    if (lion && c.hit && !(u.was & 1)) w.mounts.pounce(u)
     if (u.fly) { u.was = +c.hit + 2 * +c.alt; return false }
     return u.r.ranged ? this.bow(u, h, !!lion) : this.sword(u, h, !!lion)
   }
@@ -118,16 +119,15 @@ export class Hands {
   private cut(u: Unit, h: Hand, k: number) { h.cut = k; h.more = false; u.swing = 0; u.struck = false; u.cool = 0; this.w.emit({ e: 'swing', x: u.x, y: u.y, z: u.z + u.jump + 1, id: u.id }) }
   /** the blow falls: on the nearest foe before him, else on a wall, else on a ship */
   private land(u: Unit) {
-    const w = this.w, r = u.r, yaw = u.on ? u.ctrl!.yaw : u.yaw, fx = cos(yaw), fy = sin(yaw), reach = REACH + (u.kind === 'spearman' ? 0.9 : 0)
+    const w = this.w, r = u.r, yaw = u.yaw, fx = cos(yaw), fy = sin(yaw), reach = REACH + (u.kind === 'spearman' ? 0.9 : 0)
     w.emit({ e: 'blow', x: u.x, y: u.y, z: u.z, id: u.id })      // (every blow can knock a practice dummy too)
     let best: Unit | null = null, bd = reach
-    for (const e of this.men(u, reach)) { const dx = e.x - u.x, dy = e.y - u.y, d = hyp(dx, dy); if (d < bd && Math.abs(e.z - u.z) <= 1.5 && (d < 0.6 || (dx * fx + dy * fy) / d >= 0.1)) { bd = d; best = e } }
+    for (const e of this.men(u, reach)) { const dx = e.x - u.x, dy = e.y - u.y, d = hyp(dx, dy); if (d < bd && Math.abs(e.z + e.jump - u.z - u.jump) <= 1.5 && (d < 0.6 || (dx * fx + dy * fy) / d >= 0.1)) { bd = d; best = e } }
     if (best) { this.of(u).hits++; w.hurt(best, r.dmg, u.team, u.id); w.emit({ e: 'hit', x: best.x, y: best.y, z: best.z + 1.1 }); return }
     let wall: Building | null = null; bd = WALL
     for (const b of w.buildings) { if (b.team === u.team || b.kind === 'mine' && !b.known[u.team]) continue; const d = w.gapTo(b, u.x, u.y); if (d < bd && (d < 0.4 || w.gapTo(b, u.x + fx * 0.3, u.y + fy * 0.3) < d)) { bd = d; wall = b } }
     if (wall) { this.of(u).hits++; const c = w.cornerBy(wall, u.x, u.y); if (c >= 0) { w.hurtCorner(wall, c, r.dmg); w.touched(wall, u.id) } else w.hurtBuilding(wall, r.dmg, u.team, u.id); w.emit({ e: 'hitBuilding', x: u.x + fx, y: u.y + fy, z: u.z + 1.1 }); return }
-    if (u.rider) return
-    for (const s of w.ships) if (s.team !== u.team && !s.dead) { const d = w.fleet.dist(s, u.x, u.y); if (d < HULL && (d < 0.4 || w.fleet.dist(s, u.x + fx * 0.3, u.y + fy * 0.3) < d)) { w.fleet.hurt(s, r.dmg, u.team); w.emit({ e: 'hitBuilding', x: u.x + fx, y: u.y + fy, z: u.z + 1.1 }); return } }
+    for (const s of w.ships) if (s.team !== u.team && !s.dead && Math.abs(s.z - u.z - u.jump) < 4.5) { const d = w.fleet.dist(s, u.x, u.y); if (d < HULL && (d < 0.4 || w.fleet.dist(s, u.x + fx * 0.3, u.y + fy * 0.3) < d)) { w.fleet.hurt(s, r.dmg, u.team); w.emit({ e: 'hitBuilding', x: u.x + fx, y: u.y + fy, z: u.z + 1.1 }); return } }
   }
   /** the foes about him; aboard a ship those on its deck too */
   private men(u: Unit, d: number) { const w = this.w, l = w.around(u.x, u.y, d, 1 - u.team); for (const e of w.decks) if (!e.dead && e.team !== u.team && (e.rider!.ship === u.rider?.ship || hyp(e.x - u.x, e.y - u.y) <= d)) l.push(e); return l }
@@ -249,8 +249,9 @@ export class Hands {
   /** Space. A second press within a moment of the first, in the air by a tree, takes a Spy up towards its crown */
   jump(u: Unit) {
     const w = this.w, h = this.of(u)
+    if (u.r.siege || u.rider && (u.rider.gang !== undefined || u.rider.hold)) return
     if (u.on || u.fly) { w.mounts.tap(u); return }
-    if (u.jump <= u.perch && u.vz <= 0) { u.vz = 6.16; h.hop = w.time; return }
+    if (u.jump <= u.perch && u.vz <= 0) { u.vz = launch(u); h.hop = w.time; return }
     if (u.kind !== 'spy') return
     if (w.time - h.hop > 0.36 + 1e-6) { h.hop = w.time; return }
     h.hop = -9

@@ -68,7 +68,8 @@ test('wherever the lion comes down it stands on clear ground, on a roof\'s foot,
     for (const u of [king, l]) { u.x = Math.cos(a) * d; u.y = Math.sin(a) * d; u.z = Math.max(0, w.map.stand(u.x, u.y)) + 6; u.vx = Math.cos(a * 3) * 9; u.vy = Math.sin(a * 3) * 9 }
     f.air = true; f.vz = -4; f.powered = true; f.peak = king.z; f.wet = 0
     for (let k = 0; k < 400 && f.air; k++) { o.step(); w.step(); w.events.length = 0 }
-    n++; if (f.air || !w.nav.free(w.nav.cell(king.x, king.y))) bad.push(`${king.x.toFixed(0)},${king.y.toFixed(0)}${f.air ? ' still in the air' : ''}`)
+    n++; const onProp = king.prop && Math.abs(w.solids.above(king.x, king.y, king.z, MOUNT.radius).top - king.z) < 0.001
+    if (f.air || (!onProp && !w.nav.free(w.nav.cell(king.x, king.y)))) bad.push(`${king.x.toFixed(0)},${king.y.toFixed(0)}${f.air ? ' still in the air' : ''}`)
   }
   assert.ok(bad.length <= n * 0.01, `${bad.length} of ${n}: ${bad.slice(0, 12).join(' | ')}`)
 })

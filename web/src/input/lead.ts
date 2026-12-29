@@ -238,7 +238,7 @@ export class Lead {
         if (e.ctrlKey) { this.order(k, add, false, e.altKey); return }
         if (this.select(k, add)) return
       } else if (e.ctrlKey) { this.send(k, add, e.altKey); return }
-      // (his own blow falls in command mode too)
+      if (this.cmd && (k.fly || g.world.unit(k.on)?.fly)) return
       this.hit.n++; g.keys.add('hit'); return
     }
     if (e.button !== 2) return
@@ -247,7 +247,7 @@ export class Lead {
     if (g.temple.hand(k) || k.r.siege) return
     const lion = !!(k.fly ?? (k.on ? w.unit(k.on)?.fly : null))
     if (!k.on && !k.fly) {
-      const m = g.mountNear(k)
+      const m = w.mounts.near(k, false)
       if (m && this.crossed(k).hit === m) { g.do({ c: 'ride', id: k.id, s: 0 }); return }
     }
     // an archer's draw, David's blow from the lion's back; else an order for the chosen

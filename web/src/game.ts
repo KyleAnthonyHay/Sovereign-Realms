@@ -708,11 +708,7 @@ export class Game {
   // ---------------------------------------------------------------- one of his own in hand (src/input/lead.ts)
   /** a mount beside him that he may take */
   mountNear(k: Unit): Unit | null {
-    const w = this.world
-    if (k.on || k.rider || !w.mounts.canRide(k, true)) return null
-    let best: Unit | null = null, bd = MOUNT.near
-    for (const m of w.around(k.x, k.y, MOUNT.near)) { if (!m.r.mount || m.under || (m.kind === 'lion' && (!k.r.hero || m.team !== k.team))) continue; const q = Math.hypot(m.x - k.x, m.y - k.y); if (q < bd) { bd = q; best = m } }
-    return best
+    return this.world.mounts.near(k, true)
   }
   /** takes one of his own in hand */
   play(u: Unit) { this.led.take(u) }

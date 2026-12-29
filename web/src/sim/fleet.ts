@@ -1,5 +1,6 @@
 // The ships: sailing, docking, who goes aboard and ashore, fights on deck, the galleon's guns, the harbours
 // (after AVLTroopShip, UVLFleet and AVLGalleon). A ship's frame: x to the bow, y to starboard, z over the water.
+import { rate } from './motion.ts'
 import { atan2, cos, hyp, sin, sq } from '../core/det.ts'
 import { FLEET, PLANK, SHIPS, deckClamp, deckLevel, deckWay, deckZ, holdClear, holdDoor, holdZ, type Place, type ShipKind, type ShipRule } from '../core/ships.ts'
 import { landing } from './ashore.ts'
@@ -908,7 +909,7 @@ export class Fleet {
   /** a player's hero walks the deck by his own keys */
   private walkHero(u: Unit, r: Rider, s: Ship) {
     const w = this.w, c = u.ctrl!, p = s.plan, m = hyp(c.x, c.y)
-    if (u.jump > 0 || u.vz > 0) { u.jump += u.vz * DT; u.vz -= 15.68 * DT; if (u.jump <= 0) { u.jump = 0; u.vz = 0 } }
+    if (u.jump > 0 || u.vz > 0) { u.vz -= 15.68 * DT; u.jump += u.vz * DT; if (u.jump <= 0) { u.jump = 0; u.vz = 0 } }
     if (s.team !== u.team) s.raided = 4
     w.hands.blow(u)
     r.deck = true
@@ -917,10 +918,10 @@ export class Fleet {
     if (s.team === u.team && this.seatOf(s, u) < 0 && this.seat(s, u) < 0 && !r.idle) { r.idle = 1; this.say(u.team, 'No room aboard', true) }
     if (s.team !== u.team && r.gang === undefined && !r.path.length && !this.foes(u, s).length) { this.capture(s, u.team); return }
     // the stick in the ship's frame, his speed gathered and lost as on the ground
-    const fx = cos(s.yaw), fy = sin(s.yaw), a = m < 0.1 ? 0 : c.x * fx + c.y * fy, b = m < 0.1 ? 0 : c.x * fy - c.y * fx, v = u.bow && u.bow < 5 ? u.r.walk * 0.2 : c.look ? u.r.walk * 0.6 : c.run ? u.r.run : u.r.walk, k = Math.min(1, DT * 9)
+    const fx = cos(s.yaw), fy = sin(s.yaw), a = m <= 0.2 ? 0 : c.x * fx + c.y * fy, b = m <= 0.2 ? 0 : c.x * fy - c.y * fx, v = u.bow && u.bow < 5 ? u.r.walk * 0.2 : c.look ? u.r.walk * 0.6 : c.run ? u.r.run : u.r.walk
     let vx = r.vx ?? 0, vy = r.vy ?? 0
-    vx += (a * v - vx) * k; vy += (b * v - vy) * k
-    if (m < 0.1 && hyp(vx, vy) < 0.15) vx = vy = 0
+    const dx = a * v - vx, dy = b * v - vy, k = Math.min(1, rate(u, !a && !b) * DT / (hyp(dx, dy) || 1))
+    vx += dx * k; vy += dy * k
     if (r.gang !== undefined) { this.walkPlank(u, r, s, vx, vy, aim !== null); return }
     if (s.kind === 'hulk' && this.walkHold(u, r, s, vx, vy)) { r.vx = vx; r.vy = vy; return }
     // out through an entry port onto its gangplank
