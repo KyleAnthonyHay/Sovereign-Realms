@@ -2,6 +2,7 @@
 // a ship's solid parts are a few boxes in her own frame. What hides a man on her deck from the pointer is told by them too.
 import type * as THREE from 'three'
 import type { ShipKind } from '../core/ships.ts'
+import { Spring } from './wheel.ts'
 
 /** x0, x1, y0, y1, z0, z1 in eighths of a metre; thin: a mast or its top, which the camera may be come close behind */
 type Box = [number, number, number, number, number, number, boolean]
@@ -40,56 +41,55 @@ export function hides(h: Hull, ex: number, ey: number, ez: number, x: number, y:
   return false
 }
 
-const PROBE = 0.22, MARGIN = 0.5, LEAST = 1.4, R = Math.PI / 180
-const to = (v: number, w: number, d: number) => v + Math.sign(w - v) * Math.min(Math.abs(w - v), d)
+/** the camera's own room; how far off a thing the arm already turns; how steep it may go; and the length it is judged at: past a ship's end */
+const PROBE = 0.22, MARGIN = 0.5, STEEP = 70, FAR = 24, R = Math.PI / 180
+/** The original turns the arm anew for each length of it, so that the wheel swung the view round or over instead of zooming. Here the way the arm
+ *  points depends only on where he stands and where one looks: over whatever stands behind him at any length, past a mast if one is there. */
 export class DeckCam {
   hulls: Hull[] = []
-  private arm = -1; private lift = 0; private swing = 0; private behind = false
+  private lift = 0; private swing = 0; private ls = new Spring(); private ss = new Spring(); private on = false
   /** the turned way from the pivot to the eye, map axes */
   readonly way = { x: 0, y: 0, z: 0 }
-  private fx = 0; private fy = 0; private elev = 0; private L = 0; private px = 0; private py = 0; private pz = 0
-  private turned(up: number, round: number) {
-    const e = Math.min(this.elev + up, 70) * R, c = Math.cos(round * R), s = Math.sin(round * R), k = Math.cos(e), w = this.way
+  private fx = 0; private fy = 0; private px = 0; private py = 0; private pz = 0
+  /** the arm at so steep an angle (degrees), turned round by so much */
+  private turned(steep: number, round: number) {
+    const e = steep * R, c = Math.cos(round * R), s = Math.sin(round * R), k = Math.cos(e), w = this.way
     w.x = (this.fx * c - this.fy * s) * k; w.y = (this.fx * s + this.fy * c) * k; w.z = Math.sin(e)
   }
-  /** how far along `way` the camera may be: to the first thing in it. A mast hard by him is not come in front of, only kept out of */
-  private reach(margin: number): number {
-    const L = this.L, w = this.way; let far = L, inside = -1
-    this.behind = false
-    for (const h of this.hulls) {
-      put(h, this.px, this.py, this.pz, O); put(h, this.px + w.x * L, this.py + w.y * L, this.pz + w.z * L, V); for (let a = 0; a < 3; a++) V[a] -= O[a]
-      for (const b of RAW[h.kind]) {
-        if (!cut(b, PROBE + margin) || io[0] < 0 || io[0] > 1) continue
-        if (b[6] && io[0] * L < LEAST) { if (io[1] < 1) this.behind = true; else inside = Math.max(inside, io[1] * L); continue }
-        far = Math.min(far, io[0] * L)
-      }
-    }
-    return inside > 0 && inside < far + 1.5 && far >= L ? inside : far
+  /** the way of so long an arm in a hull's frame */
+  private lay(h: Hull, L: number) { const w = this.way; put(h, this.px, this.py, this.pz, O); put(h, this.px + w.x * L, this.py + w.y * L, this.pz + w.z * L, V); for (let a = 0; a < 3; a++) V[a] -= O[a] }
+  /** is anything in the arm's way: a mast (thin), or a castle, a rail, the hull (one he himself stands in does not count) */
+  private meets(thin: boolean): boolean {
+    for (const h of this.hulls) { this.lay(h, FAR); for (const b of RAW[h.kind]) if (b[6] === thin && cut(b, PROBE + MARGIN) && io[0] >= 0 && io[0] <= 1) return true }
+    return false
   }
-  private clear(up: number, round: number) { this.turned(up, round); return this.reach(MARGIN) >= 0.92 * this.L && !this.behind }
-  off() { this.arm = -1; this.lift = this.swing = 0; return false }
+  /** the least steep the arm goes over all that is solid there */
+  private over(elev: number, round: number): number {
+    this.turned(elev, round); if (!this.meets(false)) return elev
+    for (let e = Math.ceil((elev + 0.01) / 2) * 2; e < STEEP; e += 2) { this.turned(e, round); if (!this.meets(false)) return e }
+    return Math.max(elev, STEEP)
+  }
+  off() { this.lift = this.swing = this.ls.v = this.ss.v = 0; this.on = false; return false }
   /** moves the eye `p` (three's axes) that hangs behind a pivot (map axes); false: it is well where it is. The view then looks along -way */
   keep(px: number, py: number, pz: number, p: THREE.Vector3, dt: number): boolean {
     const dx = p.x - px, dy = -p.z - py, dz = p.y - pz, L = Math.hypot(dx, dy, dz), flat = Math.hypot(dx, dy)
-    if (!this.hulls.length || L < 1) return this.off()
-    this.px = px; this.py = py; this.pz = pz; this.L = L; this.elev = Math.asin(dz / L) / R; this.fx = flat > 1e-4 ? dx / flat : 0; this.fy = flat > 1e-4 ? dy / flat : 0
-    this.turned(0, 0)
-    // something in the way: the least turn of the arm that shows him clear at its full length, first up over it, else round it
-    let up = 0, round = 0
-    if ((this.reach(MARGIN) < 0.92 * L || this.behind) && flat > 1e-4) {
-      let found = false
-      for (let u = 8; u <= 56 && !found; u += 8) if (this.clear(u, 0)) { up = u; found = true }
-      const first = this.swing < 0 ? -1 : 1
-      for (let r = 10; r <= 70 && !found; r += 10) for (const side of [first, -first]) if (!found && this.clear(0, side * r)) { round = side * r; found = true }
+    if (!this.hulls.length || L < 1 || flat < 1e-4) return this.off()
+    this.px = px; this.py = py; this.pz = pz; this.fx = dx / flat; this.fy = dy / flat
+    const elev = Math.asin(dz / L) / R
+    let steep = this.over(elev, 0), round = 0
+    this.turned(steep, 0)
+    if (this.meets(true)) {
+      const first = this.swing < 0 ? -1 : 1; let found = false
+      for (let r = 4; r <= 48 && !found; r += 4) for (const side of [first, -first]) if (!found) { const e = this.over(elev, side * r); if (e > steep + 6) continue; this.turned(e, side * r); if (!this.meets(true)) { steep = e; round = side * r; found = true } }
     }
-    this.lift = to(this.lift, up, dt * (up > this.lift ? 120 : 60)); this.swing = to(this.swing, round, dt * (Math.abs(round) > Math.abs(this.swing) ? 140 : 70))
-    const bent = this.lift > 0.01 || Math.abs(this.swing) > 0.01
+    // (`lift`: how steep it is at the least; as the wheel makes the arm itself steeper, nothing more is added)
+    if (!this.on) { this.on = true; this.lift = elev }
+    this.lift = Math.max(elev, this.ls.step(this.lift, steep, 8, dt)); this.swing = this.ss.step(this.swing, round, 6, dt)
     this.turned(this.lift, this.swing)
-    // in at once, out again with ease
-    const far = this.reach(0); let arm = far
-    if (this.arm >= 0 && far > this.arm) { arm = this.arm + (far - this.arm) * Math.min(1, dt * 6); if (far - arm < 0.02) arm = far }
-    this.arm = Math.abs(arm - L) < 0.005 ? -1 : arm
-    if (this.arm < 0 && !bent) return false
+    // while it still turns it may pass behind a thing, but it never stands inside one
+    let arm = L
+    for (const h of this.hulls) { this.lay(h, L); for (const b of RAW[h.kind]) if (cut(b, PROBE) && io[0] > 0 && io[0] < 1 && io[1] > 1) arm = Math.min(arm, io[0] * L) }
+    if (arm === L && this.lift - elev < 0.01 && Math.abs(this.swing) < 0.01) return false
     p.set(px + this.way.x * arm, pz + this.way.z * arm, -(py + this.way.y * arm))
     return true
   }

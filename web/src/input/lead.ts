@@ -10,7 +10,7 @@ import { PAD } from './pad.ts'
 /** those a player may take in hand */
 export const playable = (u: Unit) => !!u.r.hero || u.kind === 'spy' || !!u.r.siege || (u.kind === 'lion' && !u.under)
 const ONLY = 'Choose David, Jonathan, a Spy, a catapult or an unridden Lion of Judah', HEROES = 'Only King David and Jonathan command troops'
-const WAYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], PAIR = 350, RUN = 300
+const WAYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], PAIR = 350, TURN = 0.7, RUN = 300
 const r2 = (x: number) => Math.round(x * 100) / 100, r1 = (x: number) => Math.round(x * 10) / 10, r20 = (x: number) => Math.round(x * 20) / 20
 const ids = (us: { id: number }[]) => us.map((u) => u.id)
 type Hit = Unit | Building | Ship | null
@@ -31,7 +31,7 @@ export class Lead {
   private from: { x: number; y: number; yaw: number } | null = null
   private sent = ''; private told = -1; private hit = new Press(); private alt = new Press(); private quiet = 0
   private latch = false; private tap = { c: '', t: 0 }
-  private notch = { n: 0, at: 0 }; private pull = 0; private mid = false; private tele = { a: 0, b: 0, t: 1 }
+  private notch = { n: 0, at: 0 }; private pull = 0; private drew = -9999; private mid = false; private tele = { a: 0, b: 0, t: 1 }
   private chain = false; private drafted = false; private ordered: Unit[] = []; private orderAt = 0; private click = { id: 0, t: 0 }
   private frames = 0
   /** a gamepad's buttons in the place of the mouse's: the left one (blow, glass), the right one (bow, blow from the lion) */
@@ -293,21 +293,17 @@ export class Lead {
     const g = this.g, eye = g.eye, k = this.unit, now = performance.now(), W = this.notch
     if (!k) return
     if (eye.card) { eye.show(null); return }
-    if (fingers) { eye.hyaw -= e.deltaX * 0.12 * Math.PI / 180; if (!eye.first) eye.zoom((e.deltaY * 0.0018) / 0.032); return }
-    if (pinch) { if (!eye.first) eye.zoom(Math.min(2, Math.max(-2, (e.deltaY * 0.0041) / 0.032))); return }
+    if (fingers) { eye.hyaw -= e.deltaX * 0.12 * Math.PI / 180; n = (e.deltaY * 0.0018) / 0.032 } else if (pinch) n = Math.min(2, Math.max(-2, (e.deltaY * 0.0041) / 0.032))
     if (now - W.at > PAIR || W.n * n < 0) W.n = 0
     W.at = now
-    // (the glass up, or a bow drawn, the view stays the one it is; behind an archer the camera still goes in and out)
+    // (the glass up, the view stays the one it is)
     if (eye.glass > 0) { W.n = 0; return }
-    const drawing = k.bow > 0 && k.bow < 4 || g.keys.has('alt') && k.r.ranged
-    if (eye.first) {
-      // the Spy's lens is on the wheel at any time, Jonathan's while he draws
-      if (drawing || k.kind === 'spy' && !(n > 0 && this.pull <= 0)) { if (k.kind !== 'king') this.pull = Math.min(1, Math.max(0, this.pull - 0.25 * n)); W.n = 0; return }
-      W.n = Math.max(0, W.n + Math.min(1, n)); if (W.n >= 2) { W.n = 0; this.eyes(false, true) }
-      return
-    }
-    if (drawing) { W.n = 0; eye.zoom(n); return }
-    if (n < 0 && eye.hz <= 0.001) { W.n += Math.max(-1, n); if (W.n <= -2) { W.n = 0; this.eyes(true) } return }
+    // a bow drawn: the wheel draws the lens in, through his eyes and behind him; so does the Spy's own at any time
+    const drawing = k.bow > 0 && k.bow < 4 || g.keys.has('alt') && k.r.ranged, turn = fingers || pinch ? 2.5 : TURN
+    if ((drawing || eye.first && k.kind === 'spy') && !(n > 0 && this.pull <= 0)) { this.pull = Math.min(1, Math.max(0, this.pull - 0.25 * n)); W.n = 0; return }
+    // one notch past the nearest is through his eyes, one notch back is behind him again
+    if (eye.first) { if (!drawing && (W.n = Math.max(0, W.n + n)) >= turn) { W.n = 0; this.eyes(false, true) } return }
+    if (n < 0 && eye.hz <= 0.001) { if (!drawing && (W.n += n) <= -turn) { W.n = 0; this.eyes(true) } return }
     W.n = 0; eye.zoom(n)
   }
 
@@ -339,9 +335,12 @@ export class Lead {
     if (this.chain && !q.has('ShiftLeft') && !q.has('ShiftRight')) { this.chain = false; g.sel = [] }
     const turn = +q.has('KeyE') - +q.has('KeyQ'); if (turn && !g.paused) e.turn(turn * 1.4 * dt)
     const glass = +(k.kind === 'spy' && (q.has('hit') || this.pad.hit) && !k.praying); e.glass += Math.sign(glass - e.glass) * Math.min(Math.abs(glass - e.glass), dt * 4.5)
-    // the lens drawn in: the Spy's on the wheel, Jonathan's while he draws, the King's and the Lion's by the middle button
-    const spy = k.kind === 'spy', jon = k.kind === 'jonathan', drawing = k.bow > 0 && k.bow < 4, to = !e.first || this.cmd ? 0 : jon ? (drawing ? (this.mid ? 1 : this.pull) : 0) : this.mid ? 1 : spy ? this.pull : 0, T = this.tele
-    e.narrow = jon ? 0.5 : spy ? 1.2 : 1
+    // the lens drawn in: the Spy's on the wheel, everyone's while his bow is drawn; the King's and the Lion's by the middle button
+    const spy = k.kind === 'spy', jon = k.kind === 'jonathan', drawing = k.bow > 0 && k.bow < 4, T = this.tele
+    // (between two arrows it stays drawn in for a moment)
+    if (drawing) this.drew = performance.now()
+    const bow = drawing || k.r.ranged && performance.now() - this.drew < 900, to = this.cmd ? 0 : !e.first ? (bow ? this.pull : 0) : jon ? (bow ? (this.mid ? 1 : this.pull) : 0) : this.mid ? 1 : spy || bow ? this.pull : 0
+    e.narrow = spy ? 1.2 : 1
     if (to !== T.b) { T.a = e.tele; T.b = to; T.t = 0 }
     if (T.t < 1) { T.t = Math.min(1, T.t + dt / (T.b > T.a ? 0.15 : 0.35)); e.tele = T.a + (T.b - T.a) * T.t * T.t * (3 - 2 * T.t) }
     e.running = k.jump <= 0 && Math.hypot(k.vx, k.vy) > (k.r.walk + k.r.run) / 2

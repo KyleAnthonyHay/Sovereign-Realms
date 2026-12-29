@@ -86,7 +86,7 @@ export class Temples {
   }
   /** one in a player's hands who comes to the veil of either Temple is turned about and led out; true while it lasts */
   guard(u: Unit): boolean {
-    const t = this.at(u.x, u.y)
+    const t = u.roof ? null : this.at(u.x, u.y)
     if (!t) { u.barred = false; return false }
     const h = u.z - t.b.z
     if (Math.abs(t.x) <= 4.95 && t.z > -12 && t.z < TEMPLE.veil && h > 1.1 && h < 9.7) {

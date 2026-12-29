@@ -17,6 +17,8 @@ export const ANGLES = ['Classic (steep)', 'Low', 'Battlefield (shallow)'] as con
 const OVER = [[26, 65], [16, 43], [5, 30.5]], HERO = [[20, 59], [11, 36], [2.5, 17]]
 /** how fast the zoom's spring draws */
 const ZOOM = 14
+/** the drawn bow's lens behind him, all the way in: of the open one */
+const BEHIND = 0.5
 const NEAR = 24, FAR = 680, ARM_NEAR = 6.5, ARM_FAR = 219
 /** how wide the lenses are, across (degrees): from above, behind the hero */
 const OVER_LENS = 30, HERO_LENS = 40
@@ -48,6 +50,7 @@ export class Eye {
   /** look speed (1: as it always was) and which ways it is turned round: 1 left and right, 2 up and down */
   speed = 1; invert = 0
   private was = new THREE.Vector3(); private wasQ = new THREE.Quaternion(); private wasF = 42
+  private _t = new THREE.Quaternion(); private _x = new THREE.Vector3(1, 0, 0)
   private _p = new THREE.Vector3(); private _q = new THREE.Quaternion(); private _m = new THREE.Matrix4()
   private _aim = new THREE.Vector3(); private _up = new THREE.Vector3(0, 1, 0); private _ndc = new THREE.Vector2()
   /** the top of a building over a point of the map, if one stands there */
@@ -220,8 +223,10 @@ export class Eye {
     let fov = this.card ? this.card.fov : !this.hero ? this.across(OVER_LENS) : this.open
     if (this.hero && !this.card) {
       // (measured across the picture, as the original's: 40 degrees is all the way in)
-      const wide = 2 * Math.atan(Math.tan(fov * D / 2) * Math.max(1, aspect)) / D, t = this.tele * this.wide, bow = mix(1, mix(1, clamp(HERO_LENS / wide, 0.2, 1) / (this.narrow > 1 ? 1.2 : 1), Math.min(1, this.narrow)), t), lens = Math.min(bow, mix(1, 0.125, smooth(0, 1, this.glass)))
-      fov = this.across(wide * lens)
+      const wide = 2 * Math.atan(Math.tan(fov * D / 2) * Math.max(1, aspect)) / D, t = this.tele, bow = mix(1, mix(BEHIND, clamp(HERO_LENS / wide, 0.2, 1) / (this.narrow > 1 ? 1.2 : 1), this.wide), t), lens = Math.min(bow, mix(1, 0.125, smooth(0, 1, this.glass)))
+      const was = Math.tan(fov * D / 2); fov = this.across(wide * lens)
+      // (behind him the crosshair stands over the middle: what is under it stays there as the lens closes)
+      const off = (1 - 2 * this.cross) * (1 - smooth(0, 1, this.glass)); if (off > 1e-4 && t > 0) q.multiply(this._t.setFromAxisAngle(this._x, Math.atan(off * was) - Math.atan(off * Math.tan(fov * D / 2))))
     }
     if (this.blend < 1) { this.blend = Math.min(1, this.blend + dt / this.span01); const b = this.blend * this.blend * (3 - 2 * this.blend); cam.position.lerpVectors(this.was, p, b); cam.quaternion.slerpQuaternions(this.wasQ, q, b); if (!this.hero || this.span01 !== 0.25) fov = mix(this.wasF, fov, b) } else { cam.position.copy(p); cam.quaternion.copy(q) }
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 2.4); const s = this.shake * this.shake * 0.22; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s }

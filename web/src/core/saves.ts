@@ -4,7 +4,7 @@ import type { Log, Setup } from '../net/link.ts'
 import { SNAP, flat, pack, type Snap } from '../net/snapshot.ts'
 
 /** goes up whenever the rules of the battle change: an older one would no longer run the same from its beginning (its state can still be gone on with) */
-export const RULES_AGE = 4
+export const RULES_AGE = 5
 export interface Kept {
   id: string; age: number; at: number; setup: Setup; log: Log; steps: number; sum: number
   /** what only this player's screen knows: platoons, formations, where he looked, the hour */

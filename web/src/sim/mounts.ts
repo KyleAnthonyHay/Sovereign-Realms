@@ -1,10 +1,11 @@
 // The Lion of Judah and the chestnut horses, after the Unreal game's VLLion.cpp and VLLionUnit.cpp: who rides what, how the
 // lion jumps, flaps, glides and dives, its pounce, the prayer that brings it, and the horses the stable sends out.
 import { atan2, cos, hyp, sin, sq } from '../core/det.ts'
-import { BUILDINGS, type UnitKind } from '../core/rules.ts'
+import { type UnitKind } from '../core/rules.ts'
 import { TEMPLE } from './temple.ts'
 import { spotIn } from './works.ts'
 import { DT, wrap, type Building, type Unit, type World } from './world.ts'
+import type { Under } from './roofs.ts'
 
 export const MOUNT = {
   /** every mount runs at the Scout's pace, ridden or led */
@@ -171,7 +172,7 @@ export class Mounts {
     if (m.team !== u.team) { w.emit({ e: 'note', team: m.team, text: 'A horse was stolen by the enemy.', bad: true }); w.emit({ e: 'note', team: u.team, text: 'Enemy horse captured.' }); m.team = u.team; m.platoon = 0; w.recount() }
     const c = u.ctrl
     w.give(m, { t: 'idle' }); w.give(u, { t: 'idle' }); u.ctrl = c; m.ctrl = null
-    u.on = m.id; m.under = u.id; u.x = m.x; u.y = m.y; u.z = m.z; u.yaw = m.yaw; u.vx = u.vy = 0; m.swing = -1; u.jump = u.vz = 0
+    u.on = m.id; m.under = u.id; u.x = m.x; u.y = m.y; u.z = m.z; u.roof = m.roof; u.yaw = m.yaw; u.vx = u.vy = 0; m.swing = -1; u.jump = u.vz = 0
     if (m.fly) { m.fly.clock = 0; m.fly.call = 15; m.fly.tap = -1 }
     w.emit({ e: 'beast', what: 'mount', team: u.team, x: m.x, y: m.y, z: m.z, id: u.id, kind: m.kind })
     return true
@@ -179,6 +180,10 @@ export class Mounts {
   /** a clear place at its flank to step down to */
   private exit(u: Unit): { x: number; y: number } | null {
     const w = this.w, n = w.nav, c = cos(u.yaw), s = sin(u.yaw)
+    if (u.roof) {
+      for (const lat of [1.55, 1.3]) for (const al of [0, -0.55, 0.55, -1, 1]) for (const side of [1, -1]) { const x = u.x + s * side * lat + c * al, y = u.y - c * side * lat + s * al, t = w.roofs.under(x, y, u.z); if (t.b && !t.raw && Math.abs(t.z - u.z) < 0.78) return { x, y } }
+      return { x: u.x, y: u.y }
+    }
     for (const lat of [1.55, 1.3]) for (const al of [0, -0.55, 0.55, -1, 1]) for (const side of [1, -1]) {
       const x = u.x + s * side * lat + c * al, y = u.y - c * side * lat + s * al, k = n.cell(x, y), z = w.map.stand(x, y)
       if (!n.free(k) || n.region[k] !== w.region || z - u.z > 0.48 || z - u.z < -0.78) continue
@@ -191,7 +196,7 @@ export class Mounts {
     if (!u.on || u.jump > 0 || this.flying(u)) return false
     const at = this.exit(u)
     if (!at) { this.w.emit({ e: 'note', team: u.team, text: 'No room to dismount. Move to a clear spot.', bad: true }); return false }
-    this.leave(u); u.x = at.x; u.y = at.y; u.z = this.w.map.stand(at.x, at.y); u.homeX = u.x; u.homeY = u.y
+    this.leave(u); u.x = at.x; u.y = at.y; u.z = u.roof ? this.w.roofs.under(at.x, at.y, u.z).z : this.w.map.stand(at.x, at.y); u.homeX = u.x; u.homeY = u.y
     if (!u.ctrl) this.w.give(u, { t: 'idle' })
     return true
   }
@@ -200,7 +205,7 @@ export class Mounts {
     const w = this.w, m = this.mountOf(u)
     u.on = 0; u.vx = u.vy = 0
     if (!m) return
-    m.under = 0; m.x = u.x; m.y = u.y; m.z = u.z; m.yaw = u.yaw; m.vx = m.vy = 0; m.homeX = m.x; m.homeY = m.y; m.jump = 0; m.vz = 0; w.give(m, { t: 'idle' })
+    m.under = 0; m.roof = u.roof; m.x = u.x; m.y = u.y; m.z = u.z; m.yaw = u.yaw; m.vx = m.vy = 0; m.homeX = m.x; m.homeY = m.y; m.jump = 0; m.vz = 0; w.give(m, { t: 'idle' })
     w.emit({ e: 'beast', what: 'dismount', team: u.team, x: u.x, y: u.y, z: u.z, id: u.id, kind: m.kind })
   }
   /** someone fell: a rider leaves an empty saddle, a mount drops its rider on his feet */
@@ -212,10 +217,12 @@ export class Mounts {
       u.under = 0
       if (r) {
         r.on = 0; r.vx = r.vy = 0
-        const g = w.map.stand(r.x, r.y), k = w.nav.cell(r.x, r.y)
+        const t = w.roofs.under(r.x, r.y, r.z), g = t.z, k = w.nav.cell(r.x, r.y)
+        r.roof = t.b && !t.raw ? t.b.id : 0
         if (was && r.z > g) { r.jump = r.z - g; r.vz = Math.min(0, u.fly!.vz) }
-        if (!w.nav.free(k) || w.nav.region[k] !== w.region) { const q = w.nav.near(r.x, r.y, w.region); if (q >= 0) { r.x = w.nav.cx(q); r.y = w.nav.cy(q) } }
-        r.z = w.map.stand(r.x, r.y); r.homeX = r.x; r.homeY = r.y
+        if (r.roof) r.z = g
+        else if (!w.nav.free(k) || w.nav.region[k] !== w.region) { const q = w.nav.near(r.x, r.y, w.region); if (q >= 0) { r.x = w.nav.cx(q); r.y = w.nav.cy(q) } }
+        if (!r.roof) r.z = w.map.stand(r.x, r.y); r.homeX = r.x; r.homeY = r.y
       }
     }
     if (u.kind === 'lion') w.emit({ e: 'beast', what: 'death', team: u.team, x: u.x, y: u.y, z: u.z, id: u.id })
@@ -236,14 +243,14 @@ export class Mounts {
     const dz = this.w.map.stand(x, y) - u.z
     if (dz > MOUNT.step) return false
     if (dz >= -MOUNT.step) return n.free(k)
-    f.air = true; f.vz = 0; f.tap = -1; f.powered = false; f.peak = u.z; f.stroke = 2
-    return true
+    return this.over(u)
   }
-  /** the top of whatever lies under a point: ground, bridge, or a building's roof */
-  private top(x: number, y: number): { z: number; b: Building | null } {
-    const w = this.w, z = w.map.stand(x, y)
-    if (w.nav.solid[w.nav.cell(x, y)]) for (const b of w.buildings) if (b.kind !== 'mine' && w.gapTo(b, x, y) <= 0) return { z: Math.max(z, b.z + BUILDINGS[b.kind].h * 0.8 * (b.done ? 1 : b.built)), b }
-    return { z, b: null }
+  /** the ground ends under the Lion's paws: it is in the air (false: he has no wings under him) */
+  over(u: Unit): boolean {
+    const f = (u.fly ? u : this.mountOf(u))?.fly
+    if (!f) return false
+    f.air = true; f.vz = 0; f.tap = -1; f.powered = false; f.peak = u.z; f.stroke = 2; u.jump = 0
+    return true
   }
   /** one step of flight; `u` drives (the rider, or the lion by itself) */
   fly(u: Unit, l: Unit) {
@@ -254,7 +261,8 @@ export class Mounts {
     f.peak = Math.max(f.peak, u.z)
     // the leap keeps its arc to the top, then the wings open; off a ledge it falls until it is told to fly
     if (down || (f.tap >= 0 && f.vz <= 0)) f.powered = true
-    const was = this.limit(f)
+    const was = this.limit(f), z0 = u.z, top = (x: number, y: number) => w.roofs.under(x, y, z0)
+    u.roof = 0
     let brake = 27.5
     if (f.powered) {
       if (down) { f.queued = false; f.stroke = 2 }
@@ -310,18 +318,19 @@ export class Mounts {
     const H = w.map.half - 8, go = (x: number, y: number) => {
       // (his shoulders keep off a wall, not only his middle)
       const s = 0.8 / Math.max(1e-6, hyp(x - u.x, y - u.y))
-      if (Math.abs(x) > H || Math.abs(y) > H || this.top(x, y).z > u.z + 0.5 || this.top(x + (x - u.x) * s, y + (y - u.y) * s).z > u.z + 1) return false
+      if (Math.abs(x) > H || Math.abs(y) > H || top(x, y).z > u.z + 0.5 || top(x + (x - u.x) * s, y + (y - u.y) * s).z > u.z + 1) return false
       u.x = x; u.y = y; return true
     }
     const dx = u.vx * DT, dy = u.vy * DT
     if ((dx || dy) && !go(u.x + dx, u.y + dy)) { if (go(u.x + dx, u.y)) u.vy = 0; else if (go(u.x, u.y + dy)) u.vx = 0; else u.vx = u.vy = 0 }
-    u.z += f.vz * DT
-    this.land(u, l, f)
+    const t = top(u.x, u.y)
+    u.z += f.vz * DT; if (u.z > t.lid && f.vz > 0) { u.z = Math.max(z0, t.lid); f.vz = 0 }
+    this.land(u, l, f, t)
     u.homeX = u.x; u.homeY = u.y
   }
   private limit(f: Fly) { return f.air ? MOUNT.speed * MOUNT.air * mix(1.2, 1.8, f.boost) : MOUNT.speed }
-  private land(u: Unit, l: Unit, f: Fly) {
-    const w = this.w, n = w.nav, t = this.top(u.x, u.y), k = n.cell(u.x, u.y)
+  private land(u: Unit, l: Unit, f: Fly, t: Under) {
+    const w = this.w, n = w.nav, k = n.cell(u.x, u.y)
     if (!n.free(k) && !t.b && w.map.deck(u.x, u.y) === null) {
       const lv = w.map.water(u.x, u.y)
       if (lv > -50 && u.z <= lv - 0.2) {
@@ -336,6 +345,8 @@ export class Mounts {
     if (u.z > t.z || f.vz > 0) return
     const drop = f.peak - t.z
     u.z = t.z
+    // (a roof bears it; what is still being built does not)
+    if (t.b && !t.raw) { u.roof = t.b.id; this.ground(u, l, f, drop); return }
     if (t.b) { const a = u.x - t.b.cx, b = u.y - t.b.cy, d = Math.max(0.1, hyp(a, b)); u.x += (a / d) * 6 * DT; u.y += (b / d) * 6 * DT; f.vz = 0; return }
     if (n.free(k)) { this.ground(u, l, f, drop); return }
     // among a cliff's stones: it slides to the nearest clear ground no higher than it is
@@ -346,7 +357,7 @@ export class Mounts {
     }
     // a slope too steep to stand on: it slides to the lowest side
     let lo = t.z - 0.05, x = 0, y = 0
-    for (let i = 0; i < 8; i++) { const a = i * 0.7853981633974483, X = u.x + cos(a) * 0.9, Y = u.y + sin(a) * 0.9, z = this.top(X, Y).z; if (z < lo) { lo = z; x = X; y = Y } }
+    for (let i = 0; i < 8; i++) { const a = i * 0.7853981633974483, X = u.x + cos(a) * 0.9, Y = u.y + sin(a) * 0.9, z = w.roofs.under(X, Y, u.z).z; if (z < lo) { lo = z; x = X; y = Y } }
     if (lo < t.z - 0.05) { u.x += (x - u.x) * 0.35; u.y += (y - u.y) * 0.35; f.vz = -3 } else this.ground(u, l, f, drop)
   }
   private ground(u: Unit, l: Unit, f: Fly, drop: number) {
@@ -402,7 +413,7 @@ export class Mounts {
         if (!f.air) { f.clock += u ? DT : 0; const k = w.nav.cell(d.x, d.y); if (w.nav.free(k) && w.nav.region[k] === w.region) { f.sx = d.x; f.sy = d.y } if (u && f.clock > f.call) { f.call = f.clock + 23 + w.random() * 19; w.emit({ e: 'beast', what: f.second ? 'growlB' : 'growl', x: d.x, y: d.y, z: d.z, id: l.id, team: l.team }); f.second = !f.second } }
         if (u && f.clock >= 0.22 && f.clock - DT < 0.22 && !f.air) w.emit({ e: 'beast', what: 'summon', x: d.x, y: d.y, z: d.z, id: l.id, team: l.team })
       }
-      if (u) { l.x = u.x; l.y = u.y; l.z = u.z; l.yaw = u.yaw; l.vx = u.vx; l.vy = u.vy; l.jump = u.jump; l.vz = u.vz; l.homeX = l.x; l.homeY = l.y }
+      if (u) { l.x = u.x; l.y = u.y; l.z = u.z; l.yaw = u.yaw; l.vx = u.vx; l.vy = u.vy; l.jump = u.jump; l.vz = u.vz; l.roof = u.roof; l.homeX = l.x; l.homeY = l.y }
     }
   }
 }

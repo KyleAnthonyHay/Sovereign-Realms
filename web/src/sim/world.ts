@@ -12,6 +12,7 @@ import { Drops } from './drop.ts'
 import { MOUNT, Mounts, type Fly } from './mounts.ts'
 import { Fight } from './fight.ts'
 import { arcOf as bend } from './hands.ts'
+import { Roofs } from './roofs.ts'
 import { FREE, LINE, Lines, TALL, WALL, LOOKOUT } from './line.ts'
 import { Siege } from './siege.ts'
 import { SEE, Sight } from './sight.ts'
@@ -44,6 +45,8 @@ export const drawOf = (k: UnitKind) => (k === 'longbowman' ? 1.14 : k === 'jonat
 export const hopOf = (u: Unit, k: number) => (u.pj ?? u.jump) + (u.jump - (u.pj ?? u.jump)) * k
 export interface Unit {
   id: number; team: number; kind: UnitKind; r: Troop; x: number; y: number; z: number; px: number; py: number; pz: number; pj: number; yaw: number; pyaw: number
+  /** the building whose roof he is on, 0: none */
+  roof: number
   vx: number; vy: number; hp: number; dead: number; order: Order; queue: Order[]; stance: Stance; target: number; homeX: number; homeY: number
   cool: number; swing: number; struck: boolean; aimYaw: number; look: number; stuck: number; hurtAt: number; seenAt: number; working: boolean; running: boolean
   wx: number; wy: number; wayAt: number; platoon: number; ctrl: { x: number; y: number; run: boolean; hit: boolean; alt: boolean; yaw: number; far: number; k: number; look?: boolean; eyes?: boolean; aim?: [number, number, number] | null } | null; jump: number; vz: number; attackers: number
@@ -154,6 +157,7 @@ export class World {
   readonly stones = new Stones(this)
   readonly practice = new Practice(this)
   readonly temples = new Temples(this)
+  readonly roofs = new Roofs(this)
   readonly pads = new Pads(this)
   /** sight, a cell of two metres: [team] 1 = in sight now; explored stays */
   readonly seeN: number
@@ -924,7 +928,7 @@ export class World {
     if (!n.free(n.cell(x, y))) { const k = n.near(x, y, this.lands[team] || this.region || 0); if (k >= 0) { x = n.cx(k); y = n.cy(k) } }
     const r = TROOPS[kind], z = this.floor(x, y)
     const u: Unit = {
-      id: this.uid++, team, kind, r, x, y, z, px: x, py: y, pz: z, pj: 0, yaw: 0, pyaw: 0, vx: 0, vy: 0, hp: r.hp, dead: 0, order: { t: 'idle' }, queue: [], stance: kind === 'builder' || kind === 'spy' ? 'hold' : 'aggressive', target: 0,
+      id: this.uid++, team, kind, r, x, y, z, px: x, py: y, pz: z, pj: 0, roof: 0, yaw: 0, pyaw: 0, vx: 0, vy: 0, hp: r.hp, dead: 0, order: { t: 'idle' }, queue: [], stance: kind === 'builder' || kind === 'spy' ? 'hold' : 'aggressive', target: 0,
       homeX: x, homeY: y, cool: 0, swing: -1, struck: false, aimYaw: 0, look: Math.floor(this.rnd() * 8), stuck: 0, hurtAt: -99, seenAt: -99, working: false, running: false, wx: x, wy: y, wayAt: -99, platoon: 0, ctrl: null, jump: 0, vz: 0, attackers: 0, rider: null, pushed: 0, on: 0, under: 0, fly: null, praying: false, pace: 0, aimAt: null, letGo: -99, bow: 0, was: 0, perch: 0, way: 0, aside: null, face: null, hurtBy: 0, aimFar: 0, barred: false,
       struckBy: 0, struckAt: -99, shotBy: 0, shotAt: -99, turnX: x, turnY: y, self: false, helping: false, back: false, foughtAt: -99, homeAt: -99, nearest: 0, skip: 0, skipAt: -99, moveTarget: 0, closing: false,
       place: -1, placeOf: 0, placeAt: -99, tries: 0, tryAt: -99, tryX: x, tryY: y, blind: [], walks: 0, lookAt: -99, spot: null, ride: null, mob: false, jabAt: -99, trail: [], heldX: x, heldY: y, heldAt: this.time, held: 0, sets: 0, setX: x, setY: y, setAt: -99, safeX: x, safeY: y, safeAt: this.time,
@@ -1089,7 +1093,7 @@ export class World {
     const mount = u.on ? this.unit(u.on) : null
     if (u.fly?.air) return this.mounts.fly(u, u)
     if (mount?.fly?.air) { if (u.ctrl) this.hands.blow(u); else if (u.swing >= 0) u.swing = -1; return this.mounts.fly(u, mount) }
-    if (u.jump > 0 || u.vz > 0) { u.jump += u.vz * DT; u.vz -= (u.on ? MOUNT.fall : 15.68) * DT; const low = u.kind === 'spy' && u.ctrl && u.vz <= 0 ? this.crown(u, u.jump - u.vz * DT * 2) : 0; u.perch = low; if (u.jump <= low) { u.jump = low; u.vz = 0 } }
+    if (u.jump > 0 || u.vz > 0) { u.jump += u.vz * DT; u.vz -= (u.on ? MOUNT.fall : 15.68) * DT; const low = u.kind === 'spy' && u.ctrl && u.vz <= 0 && !u.roof ? this.crown(u, u.jump - u.vz * DT * 2) : 0; u.perch = low; if (u.jump <= low) { u.jump = low; u.vz = 0 } }
     if (u.bow && !u.ctrl && !(u.bow === 5 && u.kind === 'longbowman' && u.target + u.moveTarget + (u.order.t === 'attack' ? 1 : 0))) { u.bow = u.was = 0; u.swing = -1 }
     let gx = 0, gy = 0, want = 0          // the way he heads and how fast
     let shot: Unit | null = null
@@ -1267,11 +1271,13 @@ export class World {
   /** the net under him: out of his depth, or in a pocket from which there is no way, he is taken back to the last good ground (a played one may stand on a rock) */
   rescue(u: Unit) {
     if (u.on || u.fly) { u.safeAt = this.time; return }
+    // (left upon a roof by the hand that led him there: down again after a moment)
+    if (u.roof) { if (u.ctrl) u.safeAt = this.time; else if (this.time - u.safeAt > 2) this.put(u, u.safeX, u.safeY); return }
     if ((this.tick + u.id) % 4 || u.jump > 0) return
     const n = this.nav, k = n.cell(u.x, u.y), g = n.region[k], off = this.time - u.safeAt
     if (g && this.joined(g, this.landAt(g))) { u.safeX = u.x; u.safeY = u.y; u.safeAt = this.time } else if (off > (u.ctrl ? (g && !this.drops.fine(g) ? 6 : 1e9) : 20) || (off > 0.7 && !n.free(k) && this.deep(u.x, u.y) > 1.2)) this.put(u, u.safeX, u.safeY)
   }
-  private put(u: Unit, x: number, y: number) { u.x = u.px = u.heldX = x; u.y = u.py = u.heldY = y; u.z = u.pz = this.map.stand(x, y); u.vx = u.vy = u.jump = u.pj = u.vz = 0; u.over = undefined; u.safeAt = this.time }
+  private put(u: Unit, x: number, y: number) { u.x = u.px = u.heldX = x; u.y = u.py = u.heldY = y; u.z = u.pz = this.map.stand(x, y); u.vx = u.vy = u.jump = u.pj = u.vz = u.roof = 0; u.over = undefined; u.safeAt = this.time }
 
   /** the next corner of the march he is on */
   private way(u: Unit, o: { way?: [number, number][]; x: number; y: number }): [number, number] | null {
@@ -1444,6 +1450,7 @@ export class World {
     if (want && got < want * DT * 0.3) u.stuck++; else u.stuck = Math.max(0, u.stuck - 2)
     if (u.stuck > 0 && u.stuck % 20 === 0) u.wayAt = -99
     if (u.ctrl && this.mounts.flying(u)) return
+    if (u.roof) { this.roofs.settle(u); return }
     const z = this.floor(u.x, u.y), from = u.z
     u.z += (z - u.z) * Math.min(1, DT * 12)
     if (Math.abs(z - u.z) > 1.5) u.z = z
@@ -1460,6 +1467,7 @@ export class World {
     return true
   }
   private shift(u: Unit, dx: number, dy: number, leap = false) {
+    if (u.roof) { this.roofs.step(u, dx, dy); return }
     if (u.over) { this.drops.step(u, dx, dy); return }
     const n = this.nav, k = n.cell(u.x, u.y)
     const go = (X: number, Y: number) => { const q = n.cell(X, Y), t = this.temples.steps(u, X, Y); if (t === false) return false; if (t === null && q !== k && !n.steps(k, q)) { const l = leap ? n.ledge(k, q) : 0; if (l ? !this.leap(u, l, X, Y) : !((u.on || u.fly) && this.mounts.hop(u, X, Y))) return false } u.x = X; u.y = Y; return true }
@@ -1469,7 +1477,7 @@ export class World {
   }
 
   /** a push by his own strength: the lion's spring */
-  nudge(u: Unit, dx: number, dy: number, air: boolean) { const x = u.x, y = u.y; if (air) { if (this.map.stand(x + dx, y + dy) < u.z + 0.4) { u.x += dx; u.y += dy } } else this.shift(u, dx, dy); return hyp(u.x - x, u.y - y) > hyp(dx, dy) * 0.4 }
+  nudge(u: Unit, dx: number, dy: number, air: boolean) { const x = u.x, y = u.y; if (air) { if (this.roofs.under(x + dx, y + dy, u.z).z < u.z + 0.4) { u.x += dx; u.y += dy } } else this.shift(u, dx, dy); return hyp(u.x - x, u.y - y) > hyp(dx, dy) * 0.4 }
 
   // ---------------------------------------------------------------- the whole step
   step() {

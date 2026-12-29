@@ -54,6 +54,8 @@ interface How { add?: boolean; spot?: boolean; walk?: boolean }
 type Under = Unit | Building | Ship
 export interface Note { text: string; bad: boolean; at: number; x?: number; y?: number; icon: number }
 
+/** how far a landing of the Lion bows the view behind it, for each centimetre it goes down (UVLLion::CameraPitch: 0.115 of a degree, most of it eased away again) */
+const NOD = 0.08 * Math.PI / 180
 export class Game {
   readonly world: World
   readonly ais: Commander[]
@@ -836,14 +838,14 @@ export class Game {
   private hallcam = new HallCam()
   private whose(u: Unit, k: number): Who {
     const w = this.world, B = this.view.beasts, at = { x: u.px + (u.x - u.px) * k, y: u.py + (u.y - u.py) * k, z: u.pz + (u.z - u.pz) * k }
-    if (u.fly) return { ...at, arm: 8.5 + 4 * B.spread(u.id), free: true, eyes: 1.69, ahead: this.first ? 0.54 : 0, nod: -0.115 * B.pressed(u.id) }
+    if (u.fly) return { ...at, arm: 8.5 + 4 * B.spread(u.id), free: true, eyes: 1.69, ahead: this.first ? 0.54 : 0, nod: this.first ? 0 : NOD * B.pressed(u.id) }
     if (u.r.siege) return { ...at, arm: 9.5, up: 1.2 }
     // (in the Temple the camera keeps close to him, and stops at the masonry)
-    if (!u.on && !u.rider) { const t = w.temples.at(u.x, u.y); if (t && Math.abs(t.x) < 10.8 && t.z > -13.5 && t.z < 10.9 && at.z - t.b.z < 11.2) { this.hallcam.b = t.b; this.hallcam.shut = w.temples.shut(t.b); return { ...at, jump: hopOf(u, k), most: 2.7, hold: this.hallcam.keep } } }
+    if (!u.on && !u.rider && !u.roof) { const t = w.temples.at(u.x, u.y); if (t && Math.abs(t.x) < 10.8 && t.z > -13.5 && t.z < 10.9 && at.z - t.b.z < 11.2) { this.hallcam.b = t.b; this.hallcam.shut = w.temples.shut(t.b); return { ...at, jump: hopOf(u, k), most: 2.7, hold: this.hallcam.keep } } }
     if (!u.on) return { ...at, jump: hopOf(u, k) + (u.rider ? this.view.ships.lift(w, u) : 0) }
     const s = B.seat(u.on), m = w.unit(u.on), lion = m?.kind === 'lion', c = Math.cos(u.yaw), n = Math.sin(u.yaw)
     if (s) { at.x += s.x * c + s.y * n; at.y += s.x * n - s.y * c }
-    return { ...at, jump: hopOf(u, k), up: (s?.z ?? 1.2) - HIP * (u.r.hero ? 1.12 : 1), arm: lion ? 8.5 + 4 * B.spread(u.on) : 6.5, free: true, nod: lion ? -0.115 * B.pressed(u.on) : 0 }
+    return { ...at, jump: hopOf(u, k), up: (s?.z ?? 1.2) - HIP * (u.r.hero ? 1.12 : 1), arm: lion ? 8.5 + 4 * B.spread(u.on) : 6.5, free: true, nod: lion && !this.first ? NOD * B.pressed(u.on) : 0 }
   }
   private steer(dt: number) {
     const q = this.keys, m = this.mouse, W = innerWidth, H = innerHeight, v = (this.eye.dist * 0.75 + 10) * dt * (q.has('ShiftLeft') || this.pad.rt ? 1.8 : 1)
@@ -921,7 +923,6 @@ export class Game {
       const v = Math.min(1, Math.sqrt(((e.drop ?? 0) * 100) / 2400))
       S.at('thud', e.x, e.y, 0.2 + 0.68 * v, 1.09 - 0.25 * v); if ((e.drop ?? 0) > 1.1) S.at('sand', e.x, e.y, 0.14 + 0.67 * v)
       fx.ring(e.x, e.z + 0.15, -e.y, Math.min(24, Math.round(8 + 54 * v)), 1.15 + 3.05 * v, [0.83, 0.65, 0.42], 0.5 + 0.5 * v, 0.3, 0.7)          // (a ring of dust going outwards)
-      if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 6) this.eye.shake = Math.max(this.eye.shake, 0.55 * v)
       return
     }
     if (e.what === 'ready') { if (own) { S.play('summon', 0.65); this.ping(e.x, e.y, [1, 0.8, 0.35]) } return }
