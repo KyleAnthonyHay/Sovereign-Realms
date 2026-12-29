@@ -183,17 +183,38 @@ export class Mounts {
     return true
   }
   /** a clear place at its flank to step down to */
+  /** Cross at clearance height, then lower the rider. Sample the floor under the capsule's rounded ends. */
+  private clearExit(u: Unit, x: number, y: number, z: number) {
+    const w = this.w, dx = x - u.x, dy = y - u.y, d = hyp(dx, dy), r = 0.4, h = 1.7
+    const feet = z + 0.03, high = Math.max(feet, u.z) + 0.04
+    if (w.solids.blocked(u.x, u.y, x, y, high, r, 0, h) || w.solids.blocked(x, y, x, y, feet, r, 0, high - feet + h)) return false
+    for (const o of w.around(u.x, u.y, d + 2)) {
+      if (o === u || o.id === u.on) continue
+      const a = o.x - u.x, b = o.y - u.y, t = Math.max(0, Math.min(1, (a * dx + b * dy) / (d * d)))
+      const radius = r + (o.on ? MOUNT.radius : o.r.r), bottom = o.z + o.jump
+      if (bottom + 1.7 > high && bottom < high + h && hyp(a - dx * t, b - dy * t) < radius) return false
+      if (bottom + 1.7 > feet && bottom < high + h && hyp(o.x - x, o.y - y) < radius) return false
+    }
+    const n = Math.ceil(d / 0.18)
+    for (let i = 1; i <= n; i++) {
+      const X = u.x + dx * i / n, Y = u.y + dy * i / n, gate = w.temples.at(X, Y)
+      if (gate && w.temples.panel(gate.b, gate.x, gate.z, high + h / 2, r)) return false
+      for (const side of [0, -0.32, 0.32]) {
+        const t = w.roofs.under(X + side * dy / d, Y - side * dx / d, high), round = side ? 0.16 : 0
+        if (t.z > (i === n ? feet : high) + round || t.lid < high + h - round) return false
+      }
+    }
+    return true
+  }
   private exit(u: Unit) {
     const w = this.w, n = w.nav, c = cos(u.yaw), s = sin(u.yaw)
     for (const lat of [1.55, 1.3]) for (const al of [0, -0.55, 0.55, -1, 1]) for (const side of [1, -1]) {
       const x = u.x + s * side * lat + c * al, y = u.y - c * side * lat + s * al, k = n.cell(x, y)
       const floor = w.roofs.under(x, y, u.z), prop = w.solids.above(x, y, u.z + 0.48, 0.4).top
-      const z = Math.max(prop, floor.z), high = Math.max(z, u.z) + 0.04
+      const z = Math.max(prop, floor.z)
       if (floor.raw || z - u.z > 0.48 || z - u.z < -0.78 || w.map.water(x, y) - z > 1.1 || z + 1.7 > floor.lid) continue
       if (!floor.b && prop < z && !n.free(k)) continue
-      if (w.solids.blocked(u.x, u.y, x, y, high, 0.4, 0, 1.7) || w.solids.blocked(x, y, x, y, z + 0.03, 0.4, 0, high - z + 1.7)) continue
-      if (!u.roof && w.lines.trace(u.x, u.y, high + 0.85, x - u.x, y - u.y, 0)) continue
-      if (w.around(x, y, 0.85).some((o) => o !== u && o.id !== u.on && Math.abs(o.z + o.jump - z) < 1.7)) continue
+      if (!this.clearExit(u, x, y, z)) continue
       return { x, y, z, roof: floor.b?.id ?? 0, prop: prop > floor.z }
     }
     return null

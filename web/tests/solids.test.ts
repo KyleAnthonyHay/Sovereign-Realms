@@ -24,7 +24,24 @@ test('a solid rail, gaps for arrows, and air under the bridge', () => {
       assert.equal(w.lines.trace(d.x, d.y, d.z - 5, x * 3, y * 3, 0), null)
       assert.equal(w.lines.trace(d.x, d.y, d.z + 0.605, x * 3, y * 3, 0)?.what, THING)
       assert.equal(w.lines.trace(d.x, d.y, d.z + 0.8, x * 3, y * 3, 0), null)
+      const cross = (a: number, h: number) => w.lines.trace(d.x + a * d.cos, d.y + a * d.sin, d.z + h, x * 3, y * 3, 0)
+      assert.equal(cross(-23.45, 0.385)?.what, THING)
+      assert.equal(cross(-23.45, 0.8), null)
+      assert.equal(cross(-20, -2.2)?.what, THING)
+      assert.equal(cross(-12.5, -10)?.what, THING)
     }
+  }
+})
+test('a free dismount spot beyond a trunk is rejected on the way across', () => {
+  const c = new World(map, { seed: 5 }).realms[0].castle!, x = c.hx + Math.sin(c.yaw) * 30, y = c.hy - Math.cos(c.yaw) * 30
+  for (const alive of [0, 1]) {
+    const w = new World(map, { seed: 5, trees: new Float32Array([x, y - 0.775, 0.12]), crowns: new Float32Array([8, 2]) })
+    for (const u of w.units) w.dismiss(u)
+    w.treeUp[0] = alive
+    const u = w.spawn('king', 0, x, y); u.yaw = 0
+    assert.ok(w.mounts.board(u, w.mounts.bring('horse', 0, x, y, 0)))
+    assert.ok(w.mounts.down(u))
+    assert.ok(Math.abs(u.y - y - (alive ? 1.55 : -1.55)) < 0.001)
   }
 })
 test('a live trunk blocks walking, mounting and shots until it falls', () => {
@@ -56,7 +73,10 @@ test('the mine frame blocks both channels, hidden prop boxes bear feet only', ()
 test('two moving Temple leaves block the ray at the same places as their panels', () => {
   const { w } = start(), b = w.realms[0].castle!, g = w.temples.gates[0]
   assert.ok(w.temples.panel(b, 0, 5.85, b.z + 3))
-  g.travel = 1; g.swing = 1
+  g.travel = 0.5; g.swing = 1
+  assert.ok(w.temples.panel(b, 1.2, 6.4, b.z + 3))
+  assert.ok(!w.temples.panel(b, 0, 5.85, b.z + 3))
+  g.travel = 1
   assert.ok(!w.temples.panel(b, 0, 5.85, b.z + 3))
   assert.ok(w.temples.panel(b, 1.8, 6.6, b.z + 3))
 })

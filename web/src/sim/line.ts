@@ -100,6 +100,8 @@ export class Lines {
     if (z - thick <= w.map.ground(x, y)) return GROUND
     const temple = w.temples.at(x, y)
     if (temple && w.temples.panel(temple.b, temple.x, temple.z, z, thick)) { this.house = temple.b; return WALL }
+    const over = w.inside.get(k)
+    if (over?.done && over.inner.has(k) && this.near.includes(over) && w.roofs.cover(over, x, y, z)) { this.house = over; return WALL }
     if (w.nav.solid[k]) {
       for (const b of this.near) if ((b.kind === 'tower' && b.done ? this.lookout(b, x, y, z) : z < b.z + this.top(b, x, y) * Math.max(0.15, b.built)) && w.gapTo(b, x, y) <= 0) { this.house = b; return WALL }
       const top = this.tops.get(k)

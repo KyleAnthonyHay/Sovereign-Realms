@@ -24,6 +24,11 @@ export class Roofs {
     const c = cos(b.yaw), s = sin(b.yaw), dx = x - b.x, dy = y - b.y, i = Math.floor((dx * c + dy * s - r.w[0]) * 2), j = Math.floor((dx * s - dy * c - r.d[0]) * 2)
     return i < 0 || j < 0 || i >= T.n || j * T.n + i >= T.h.length ? 0 : T.h[j * T.n + i]
   }
+  /** A walkable cell can still have a lintel, an awning or a roof above it. */
+  cover(b: Building, x: number, y: number, z: number) {
+    const top = b.z + this.height(b, x, y)
+    return z >= top - UNDER && z <= top && top - UNDER >= this.w.floor(x, y)
+  }
   /** what is under one whose feet are at height z */
   under(x: number, y: number, z: number): Under {
     const w = this.w, n = w.nav, floor = w.floor(x, y)

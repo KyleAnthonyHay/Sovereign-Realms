@@ -6,6 +6,13 @@ import { Orders, sum, type Cmd } from '../src/net/orders.ts'
 import { GUARD, TROOPS } from '../src/core/rules.ts'
 
 const map = loadMap()
+test('a shot from the hall strikes its ceiling and a shot from overhead strikes the roof', () => {
+  const w = new World(map, { seed: 5 }), b = w.realms[0].castle!, { x, y, z } = b
+  const up = w.lines.trace(x, y, z + 4, 0, 0, 20), down = w.lines.trace(x, y, z + 24, 0, 0, -20)
+  assert.ok(up && Math.abs(4 + up.f * 20 - 10.5) < 0.23)
+  assert.ok(down && Math.abs(24 - down.f * 20 - 13.3) < 0.23)
+  assert.equal(w.lines.trace(x, y, z + 4, 0, 0, 5), null)
+})
 test('lookout posts and sloping roof stop arrows, the open lookout and sky above the finial do not', () => {
   const w = new World(map, { seed: 5 }), b = w.buildings.find((b) => b.kind === 'tower')!, L = w.lines
   L.along(b.x, b.y, b.x, b.y)

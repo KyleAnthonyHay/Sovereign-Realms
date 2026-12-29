@@ -187,7 +187,7 @@ export class World {
   /** the buildings the map gave, by number, in its order (its own fields go with their farm: src/render/fields.ts) */
   given: number[] = []
   /** cells inside a building's plot that can be walked on, and whose they are */
-  private inside = new Map<number, Building>()
+  readonly inside = new Map<number, Building>()
   uid = 1
   private byId = new Map<number, Mark>()
   private fields = new Map<string, Field>()
