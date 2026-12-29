@@ -292,6 +292,7 @@ async function begin() {
     if (game) quit()
     open(null); G.uSightOn.value = 1
     const g = new Game(a, view, sound, set, over, r ?? new Solo(b ? { log: b.log, steps: b.steps } : undefined, !!state), s, b, state)
+    if (r?.paused) g.paused = true      // (come back into a match the host has stopped)
     game = g; hud = new Hud(g, a.thumb, { help: () => { if (!r) g.paused = true; keys(goOn) }, pause: () => pause() })
     ui.append(hud.root); g.listen(cv); g.onPause = () => pause(); g.onOver = ended; hud.net = r
     if (!b) g.note(g.team ? 'You hold the south Temple' : 'You hold the north Temple', 27)

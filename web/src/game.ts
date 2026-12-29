@@ -752,16 +752,19 @@ export class Game {
     this.onBack(same)
   }
   private get w() { return this.world }
+  /** steps missed, as many as go into a frame, unseen */
+  private hurry() { const l = this.link, w = this.world, t = performance.now(); while (l.behind > 2 && performance.now() - t < 40) this.step(l.next()!, false); w.events.length = 0; this.view.changed(w) }
   frame(dt: number) {
     const w = this.world
     playPad(this, dt)
-    if (this.paused) this.stalled = 0      // (stopped by the host: nobody is waited for)
+    // (stopped by the host: nobody is waited for; one who came back meanwhile still runs up to where it stands)
+    if (this.paused) { this.stalled = 0; if (this.link.online && this.link.behind > 2) this.hurry() }
     if (!this.paused) {
       const link = this.link, late = link.behind, now = performance.now()
       this.led.before()
       // (a player who fell behind, or came back, runs the missed steps as fast as his machine can)
       if (this.back) { const b = this.back; while (link.behind && performance.now() - now < 60) this.step(link.next()!, false); w.events.length = 0; if (!link.behind) this.isBack(b); this.view.changed(w); this.eye.update(dt, innerWidth / innerHeight, null); return }
-      if (late > 25) { while (link.behind > 2 && performance.now() - now < 40) this.step(link.next()!, false); w.events.length = 0; this.view.changed(w) }
+      if (late > 25) this.hurry()
       this.acc = Math.min(this.acc + dt * this.speed * (late > 2 ? 1 + Math.min(1, (late - 2) * 0.12) : 1), 0.3)
       while (this.acc >= DT) { const g = link.next(); if (!g) { this.acc = DT; this.stalled ||= now; break } this.stalled = 0; this.acc -= DT; this.step(g, true) }
       if (!this.hero) this.steer(dt)
