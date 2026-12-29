@@ -30,7 +30,7 @@ const run = new Loading()
 // (the test scripts of web/.tmp play at once: they find no run, and no waiting for Enter)
 const hasty = import.meta.env.DEV && navigator.webdriver && !new URLSearchParams(location.search).has('run')
 
-const DEFAULTS: Settings = { quality: 'high', master: 1, sfx: 1, ambience: 1, music: 0.5, musicSelect: false, song: 0, edge: true, scale: 1, size: 1, gfx: 'smart', bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0 }
+const DEFAULTS: Settings = { quality: 'high', master: 1, sfx: 1, ambience: 1, music: 0.5, musicSelect: false, song: 0, edge: true, scale: 1, size: 1, gfx: 'smart', bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0, share: 1 }
 new Tips(ui)
 let kept: Partial<Settings> = {}
 try { kept = JSON.parse(localStorage.getItem('sr-settings') ?? '{}') as Partial<Settings> } catch { /* a fresh start */ }
@@ -49,7 +49,7 @@ function guessQuality(gl: THREE.WebGLRenderer): Quality {
   if (cores <= 4 || mem <= 4) return 'medium'
   return 'high'
 }
-const INVERT = ['Off', 'Left / right', 'Up / down', 'Both'] as const
+const SHARES = [0.5, 0.6, 0.75, 0.85, 1], INVERT = ['Off', 'Left / right', 'Up / down', 'Both'] as const
 const sound = new Sound()
 const save = () => { try { localStorage.setItem('sr-settings', JSON.stringify(set)) } catch { /* private window */ } apply() }
 /** the panels grow and shrink with the window, as the original's (never under 0.8), times the player's own scale */
@@ -69,7 +69,7 @@ async function begin() {
   const view = new View(gl, a, set.quality); view.adaptive = false
   let rungs: [number, number] | null = null; try { const r = JSON.parse(localStorage.getItem('sr-smart') ?? 'null') as unknown; if (Array.isArray(r) && r.length === 2 && r.every((x) => Number.isInteger(x) && x >= 0 && x < RUNGS.length)) rungs = r as [number, number] } catch { /* a fresh start */ }
   const smart = new Smart(guess, rungs, (q, share) => { set.quality = q; view.at(q, share) })
-  const graphics = () => { if (set.gfx === 'smart') { if (!hasty) smart.put() } else { set.quality = set.gfx; view.at(set.gfx, 1) } }
+  const graphics = () => { if (set.gfx === 'smart') { if (!hasty) smart.put() } else { set.quality = set.gfx; view.at(set.gfx, SHARES.includes(set.share) ? set.share : 1) } }
   graphics()
   // Release one-shot raw buffers already unpacked into Scenery and Rocks to lower JS heap.
   a.scatter = new Uint8Array(0); a.rock.bytes = new Uint8Array(0)
@@ -199,11 +199,14 @@ async function begin() {
     const snd = soundSettings(sound, set, save, () => sound.play('click', 0.4))
     const slide = (k: 'size' | 'look', t: string, lo = 0, hi = 1) => { const n = h('span'), say = () => { n.textContent = `${Math.round(set[k] * 100)}%` }; say(); return [h('div.lab', { style: 'display:flex;justify-content:space-between' }, t, n), h('input', { type: 'range', min: String(lo), max: String(hi), step: '0.05', value: String(set[k]), 'aria-label': t, oninput: (e: Event) => { set[k] = +(e.target as HTMLInputElement).value; say(); if (k !== 'size') save() }, onchange: save })] }
     const yes = (k: 'edge' | 'bars' | 'night', t: string) => [h('div.lab', null, t), seg([[true, 'On'], [false, 'Off']] as const, set[k], (v) => { set[k] = v; save() })]
-    const now = h('span'), says = () => { now.textContent = set.gfx === 'smart' ? `now ${smart.summary}` : '' }; says(); smart.told = () => { if (now.isConnected) says() }
+    const now = h('span'), says = () => { now.textContent = set.gfx === 'smart' ? `now ${smart.summary}` : ''; drawRes() }, res = h('div')
+    // (a page cannot set the monitor's own mode: the picture is drawn with fewer points, the panels stay sharp)
+    const drawRes = () => { const s = set.gfx === 'smart', i = Math.max(0, SHARES.indexOf(set.share)), step = (d: number) => h('button', { disabled: s || !SHARES[i + d], style: 'flex:0 0 38px', 'aria-label': d < 0 ? 'Smaller' : 'Larger', onclick: () => { set.share = SHARES[i + d]; graphics(); save(); click(); drawRes() } }, d < 0 ? '<' : '>'); res.replaceChildren(h('div.seg', { title: 'How many points the picture is drawn with. The panels stay sharp.' }, step(-1), h('button', { disabled: true }, `${cv.width} x ${cv.height}${s ? '  (Smart)' : ''}`), step(1))) }
+    says(); smart.told = () => { if (now.isConnected) says() }
     const head = (t: string) => h('h4.sec', null, t), mode = h('div')
     const drawMode = () => mode.replaceChildren(seg([[false, 'Window'], [true, 'Full screen']] as const, isFull(), (v) => { void full(v) }, !canFull())); drawMode(); const heard = () => { if (mode.isConnected) drawMode(); else document.removeEventListener('fullscreenchange', heard) }; document.addEventListener('fullscreenchange', heard)
     open(veil([h('div.duo', null, h('div.sheet.panel.opts', null, h('div.oh', null, h('h2', null, 'Settings'), tabs(0, back)), h('div.ocols', null,
-      h('div', null, head('SOUND'), ...snd.rows, head('GRAPHICS'), h('div.lab', { style: 'display:flex;justify-content:space-between' }, 'Graphics', now), seg([['smart', 'Smart'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] as const, set.gfx, (v: Settings['gfx']) => { set.gfx = v; graphics(); save(); says() }), h('div.lab', null, 'Display mode'), mode, h('div.hintline', null, keepsKeys() ? 'In full screen Ctrl + 1 to 6, Ctrl + W and Esc belong to the game (hold Esc to come back).' : 'This browser keeps Ctrl + 1 to 6 for itself: Shift or Alt + 1 to 6 do the same.'), ...slide('size', 'Interface scale', 0.8, 1.4)),
+      h('div', null, head('SOUND'), ...snd.rows, head('GRAPHICS'), h('div.lab', { style: 'display:flex;justify-content:space-between' }, 'Graphics', now), seg([['smart', 'Smart'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] as const, set.gfx, (v: Settings['gfx']) => { set.gfx = v; graphics(); save(); says() }), h('div.lab', null, 'Display mode'), mode, h('div.lab', null, 'Resolution'), res, h('div.hintline', null, keepsKeys() ? 'In full screen Ctrl + 1 to 6, Ctrl + W and Esc belong to the game (hold Esc to come back).' : 'This browser keeps Ctrl + 1 to 6 for itself: Shift or Alt + 1 to 6 do the same.'), ...slide('size', 'Interface scale', 0.8, 1.4)),
       h('div', null, head('GAMEPLAY'), ...devRow(), ...fogRow(), ...yes('night', 'Day and night'), ...yes('bars', 'Health bars on every hurt troop'), head('CAMERA'), h('div.lab', null, 'Camera angle   (V)'), seg(ANGLES.map((t, i) => [i as Angle, t] as const), set.angle, (v) => { set.angle = v; save() }), ...slide('look', 'Mouse sensitivity   (L)', 0.1, 2), h('div.lab', null, 'Invert look   (I)'), seg(INVERT.map((t, i) => [i, t] as const), set.invert, (v) => { set.invert = v; save() }), h('div.lab', null, 'First-person view'), seg([['wide', 'Wide'], ['medium', 'Medium']] as const, set.lens, (v) => { set.lens = v; save() }), ...yes('edge', 'Move the view at the screen\'s edge'))),
       h('div.foot', null, big('Done', back, '.go'))), snd.panel)]), back)
   }

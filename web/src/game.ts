@@ -42,7 +42,9 @@ import { DT, World, type Event, type Building, type Unit } from './sim/world.ts'
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
 export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; music: number; musicSelect: boolean; song: number; edge: boolean; scale: number;
   /** the player's own scale of the panels (scale: that times the window's), and Graphics: Smart, or a fixed tier */
-  size: number; gfx: 'smart' | 'low' | 'medium' | 'high'; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number }
+  size: number; gfx: 'smart' | 'low' | 'medium' | 'high'; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number
+  /** the share of the picture's points a fixed tier draws (Smart has its own) */
+  share: number }
 type Mode = 'attack' | 'patrol' | 'guard' | 'unload' | 'retreat' | 'ground' | null
 /** how an order is given: after the last one, at the ground itself, at a walk */
 interface How { add?: boolean; spot?: boolean; walk?: boolean }
@@ -289,7 +291,7 @@ export class Game {
     this.ping(x, y, [0.55, 0.8, 1]); this.sound.play('order', 0.45)
   }
   unload(s: Ship) { if (!s.landed) { this.try('Land it first'); return } this.mode = this.mode === 'unload' ? null : 'unload' }
-  launch(k: ShipKind) { if (this.try(this.world.fleet.canBuy(this.team, k))) { this.do({ c: 'launch', k }); this.sound.play('click', 0.6) } }
+  launch(k: ShipKind) { const no = this.world.fleet.canBuy(this.team, k); if (this.try(no && !/enough/.test(no) ? `No ship bought: ${no.toLowerCase()}` : no)) { this.do({ c: 'launch', k }); this.sound.play('click', 0.6) } }
   mend(s: Ship) { if (this.try(this.world.fleet.canMend(s))) { this.do({ c: 'mend', s: s.id }); this.sound.play('click', 0.6) } }
   /** K, twice: the chosen are let go for good */
   dismiss() {
