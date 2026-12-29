@@ -39,7 +39,7 @@ export class Eye {
   private share = 1; private gz = 0; private rise = 0; private riseV = 0; private soft = NaN
   private aspect = 16 / 9; private whole = 0; private wholeKey = ''
   /** behind him: where he looks; `hlook` the mouse's share of the pitch (degrees, up is more) */
-  hero = false; hyaw = 0; hpitch = 0.07; private hlook = 0; private base = 0; private hd = 14; private blend = 1; shake = 0
+  hero = false; hyaw = 0; hpitch = 0.07; private hlook = 0; private base = 0; private hd = 14; private blend = 1; private tilt = 0
   private trail = new THREE.Vector3(NaN, 0, 0)
   /** the spyglass at his eye, 0..1: eight times nearer; the lens drawn in, 0..1 of `narrow` */
   glass = 0; tele = 0; narrow = 1
@@ -106,8 +106,9 @@ export class Eye {
   turn(a: number) { if (this.hero) this.hyaw += a; else this.tyaw += a }
   face(a: number) { this.yaw = this.tyaw = a }
   north() { this.tyaw = Math.round(this.tyaw / (Math.PI * 2)) * Math.PI * 2 }
-  /** the hero's look level again, and back to north */
-  level() { this.hyaw = Math.PI / 2; this.hlook = 0; if (this.first) this.hpitch = 0.07 }
+  level(yaw = Math.PI / 2) { this.hyaw = yaw; this.hlook = this.hpitch = 0 }
+  get arm() { return this.first ? 0 : this.hd }
+  restoreZoom(z: number) { this.z = this.tz = clamp(z, 0, 1); this.zs.v = 0 }
   private clampT() { const H = this.map.half - 40; this.tx = Math.min(H, Math.max(-H, this.tx)); this.ty = Math.min(H, Math.max(-H, this.ty)) }
   get target() { return { x: this.tx, y: this.ty, z: this.tz } }
   /** as it would be for a lens of 42 degrees: what is about as big on the screen */
@@ -146,9 +147,9 @@ export class Eye {
   show(card: Eye['card']) { if (!this.card && !card) return; this.glide(card ? 0.6 : 0.4); this.card = card; this.near() }
   /** the mouse: calmer through a narrowed lens, and the further the camera hangs behind him */
   look(dx: number, dy: number) {
-    const t = Math.tan(this.cam.fov * D / 2), open = Math.tan(this.open * D / 2), f = this.speed * clamp(Math.sqrt(t / open), 0.45, 1) * (this.first ? 1 : mix(1, 0.45, this.hz) * 0.42), sx = this.invert & 1 ? -1 : 1, sy = this.invert & 2 ? -1 : 1
+    const t = Math.tan(this.cam.fov * D / 2), open = Math.tan(this.open * D / 2), f = this.speed * clamp(Math.sqrt(t / open), 0.45, 1) * (this.first ? 1 : mix(1, 0.45, this.hz)), sx = this.invert & 1 ? -1 : 1, sy = this.invert & 2 ? -1 : 1
     this.hyaw -= dx * 0.0024 * f * sx
-    if (this.first) this.hpitch = clamp(this.hpitch + dy * 0.002 * f * sy, -1.4, 1.4); else this.hlook = clamp(this.hlook - dy * 0.002 * f * sy / D, -40, 32)
+    if (this.first) this.hpitch = clamp(this.hpitch + dy * 0.00192 * f * sy, -1.4, 1.4); else this.hlook = clamp(this.hlook - dy * 0.00192 * f * sy / D, -40, 32)
   }
   /** his lens, wide open */
   private get open() { return mix(this.across(HERO_LENS), this.lens * (1 + 0.057 * this.runs), this.wide) }
@@ -183,7 +184,9 @@ export class Eye {
     } else if (this.hero && who) {
       const H = HERO[this.angle], base = mix(H[0], H[1], this.hz), arm = Math.min(who.most ?? 1e9, Math.max(who.arm ?? 0, mix(ARM_NEAR, ARM_FAR, this.hz * this.hz))), fresh = Number.isNaN(this.trail.x)
       if (fresh) { this.base = base; this.hd = arm; this.bs.v = this.ds.v = 0 } else { this.base = this.bs.step(this.base, base, 12, dt); this.hd = this.ds.step(this.hd, arm, 12, dt) }
-      const down = clamp(this.base - this.hlook, -8, 80) * D + (who.nod ?? 0), cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), cp = Math.cos(down), sp = Math.sin(down)
+      // The mouse trails the hand at 6/s. Leave the wheel's springs independent.
+      this.tilt = mix(this.tilt, this.base - clamp(this.base - this.hlook, -8, 80), fresh ? 1 : Math.min(1, 6 * dt))
+      const down = clamp(this.base - this.tilt, -8, 80) * D + (who.nod ?? 0), cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), cp = Math.cos(down), sp = Math.sin(down)
       // the point it hangs from trails him a little (tighter behind a mount); the spyglass looks on ahead
       const g = 26 * smooth(0, 1, this.glass), T = this.trail, l = fresh ? 1 : ease(who.free ? 22 : 7), px = who.x, py = who.y, pz = who.z + (who.jump ?? 0) + up + PIVOT
       T.x = fresh ? px : T.x + (px - T.x) * l; T.y = fresh ? py : T.y + (py - T.y) * l; T.z = fresh ? pz : T.z + (pz - T.z) * l
@@ -229,7 +232,6 @@ export class Eye {
       const off = (1 - 2 * this.cross) * (1 - smooth(0, 1, this.glass)); if (off > 1e-4 && t > 0) q.multiply(this._t.setFromAxisAngle(this._x, Math.atan(off * was) - Math.atan(off * Math.tan(fov * D / 2))))
     }
     if (this.blend < 1) { this.blend = Math.min(1, this.blend + dt / this.span01); const b = this.blend * this.blend * (3 - 2 * this.blend); cam.position.lerpVectors(this.was, p, b); cam.quaternion.slerpQuaternions(this.wasQ, q, b); if (!this.hero || this.span01 !== 0.25) fov = mix(this.wasF, fov, b) } else { cam.position.copy(p); cam.quaternion.copy(q) }
-    if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 2.4); const s = this.shake * this.shake * 0.22; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s }
     const reach = this.hero ? 2400 : Math.max(2400, this.dist * 2 + 600)
     if (Math.abs(cam.fov - fov) > 0.002 || Math.abs(cam.far - reach) > 100) { cam.fov = fov; cam.far = reach; cam.updateProjectionMatrix() }
     cam.updateMatrixWorld()

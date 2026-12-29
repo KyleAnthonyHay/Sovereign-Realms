@@ -657,13 +657,13 @@ export class Game {
     if (['Tab', 'Space', 'F1', 'F6', 'F7', 'F10', 'AltLeft'].includes(c) || ((e.ctrlKey || e.altKey) && /Digit|KeyA/.test(c))) e.preventDefault()
     if (c === 'Escape') { if (this.closeList()) return; if (this.placing) this.placing = null; else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (this.mode && !this.hero) { this.mode = null; this.draft = [] } else if (this.eye.card) this.eye.show(null); else if (!this.mode && this.unqueue()) { /* cleared */ } else if (this.hero && this.led.escape()) this.sound.play('click', 0.4); else this.onPause(); return }
     if (e.repeat) return
-    this.keys.add(c); this.downAt.set(c, performance.now())
+    this.keys.add(c); this.led.direction(c); this.downAt.set(c, performance.now())
     if (c === 'F7' && this.sides.may) { this.sides.cycle(); return }
     if (c === 'F10' && this.orders.dev) { this.dev = !this.dev; this.sound.play('click', 0.4); return }
     if (c === 'F8' && this.sides.may) { const us = this.sel.length ? this.sel : this.hero && this.lead ? [this.lead] : []; if (us.length) this.do({ c: 'dev', k: 'unstick', u: ids(us) }); return }
     if (c === 'Tab') { this.inOut(); return }
     if (c === 'Enter' || c === 'NumpadEnter') { if (this.hero && this.mode === 'patrol') this.led.start(); else if (this.mode === 'patrol' && this.patrollers().length) this.startPatrol(); else if (this.mode) this.mode = null; else if (!this.hero && this.sel.length === 1) this.play(this.sel[0]); return }
-    if (this.hero) { if (c === 'KeyH') this.onMap(); else if (c === 'Home') this.eye.north(); else this.led.key(e); return }
+    if (this.hero) { if (c === 'KeyH') this.onMap(); else this.led.key(e); return }
     const d = /^Digit([1-6])$/.exec(c)
     if (d) {
       const make = e.ctrlKey || e.altKey || e.shiftKey
@@ -814,7 +814,7 @@ export class Game {
     this.eye.update(dt, innerWidth / innerHeight, king ? this.whose(king, k) : null)
     this.view.self = king
     this.view.hidden = king && this.eye.close ? king.id : 0
-    const e = this.sound.ear; e.x = this.eye.focus.x; e.y = -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw; e.pull = this.hero ? 0 : Math.max(0, this.eye.dist - 62)
+    const e = this.sound.ear; e.x = king ? king.px + (king.x - king.px) * k : this.eye.focus.x; e.y = king ? king.py + (king.y - king.py) * k : -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw; e.pull = this.hero ? 0 : Math.max(0, 656 * (this.eye.z ** 2 - 0.18 ** 2))
     if (this.view.frames % 6 === 0 && this.mouse.in && !this.hero && !this.box) { this.hover = this.under(this.mouse.x, this.mouse.y); this.hoverPost = this.post; this.hoverPort = this.hover ? null : this.portUnder(this.mouse.x, this.mouse.y); this.hoverMine = this.hover || this.hoverPort ? -1 : this.mineUnder(this.mouse.x, this.mouse.y) }
     if (this.hero) this.hover = this.hoverPort = null
     this.ground3d(dt, k)
@@ -841,17 +841,15 @@ export class Game {
     if (!u.on) return { ...at, jump: hopOf(u, k) + (u.rider ? this.view.ships.lift(w, u) : 0) }
     const s = B.seat(u.on), m = w.unit(u.on), lion = m?.kind === 'lion', c = Math.cos(u.yaw), n = Math.sin(u.yaw)
     if (s) { at.x += s.x * c + s.y * n; at.y += s.x * n - s.y * c }
-    return { ...at, jump: hopOf(u, k), up: (s?.z ?? 1.2) - HIP * (u.r.hero ? 1.12 : 1), arm: lion ? 8.5 + 4 * B.spread(u.on) : 6.5, free: true, nod: lion && !this.first ? NOD * B.pressed(u.on) : 0 }
+    return { ...at, jump: hopOf(u, k), up: (s?.z ?? 1.2) - HIP * (u.r.hero ? 1.12 : 1), arm: 8.5 + 4 * B.spread(u.on), free: true, nod: lion && !this.first ? NOD * B.pressed(u.on) : 0 }
   }
   private steer(dt: number) {
-    const q = this.keys, m = this.mouse, W = innerWidth, H = innerHeight, v = (this.eye.dist * 0.75 + 10) * dt * (q.has('ShiftLeft') || this.pad.rt ? 1.8 : 1)
+    const q = this.keys, m = this.mouse, W = innerWidth, H = innerHeight, v = this.eye.pace * dt * (q.has('ShiftLeft') || q.has('ShiftRight') || this.led.fast || this.pad.rt ? 1.8 : 1)
     let x = +q.has('KeyD') + +q.has('ArrowRight') - +this.held('KeyA') - +q.has('ArrowLeft') + this.pad.lx, y = +q.has('KeyW') + +q.has('ArrowUp') - +this.held('KeyS') - +q.has('ArrowDown') + this.pad.ly
     if (this.set.edge && !this.shut && m.in && document.hasFocus() && !this.pan && !this.box) { if (m.x < 3) x--; if (m.x > W - 4) x++; if (m.y < 3) y++; if (m.y > H - 4) y-- }
-    if (x || y) { const l = Math.max(1, Math.hypot(x, y)); this.eye.pan((x / l) * v, (y / l) * v) }
+    if (x * x + y * y > 0.04) { const l = Math.max(1, Math.hypot(x, y)); this.eye.pan((x / l) * v, (y / l) * v) }
     if (q.has('KeyQ')) this.eye.turn(-1.4 * dt)      // (the original's: Q turns the view clockwise, E the other way, 80 degrees a second, as in the hero view)
     if (q.has('KeyE')) this.eye.turn(1.4 * dt)
-    if (q.has('Equal') || q.has('NumpadAdd')) this.eye.zoom(1 - dt * 1.4)
-    if (q.has('Minus') || q.has('NumpadSubtract')) this.eye.zoom(1 + dt * 1.4)
   }
 
   /** what happened in the last step: sounds, sparks, news */
@@ -861,7 +859,7 @@ export class Game {
     for (const e of w.events) {
       switch (e.e) {
         case 'swing': if (see(e.x, e.y)) { const u = w.around(e.x, e.y, 0.4)[0]; S.at('swing', e.x, e.y, u?.r.hero ? 0.3 : 0.195) } break
-        case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, 0.55, 1, 35); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55); if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 3) this.eye.shake = Math.max(this.eye.shake, 0.35) } break
+        case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, 0.55, 1, 35); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55) } break
         case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.45); this.view.life.struck(w, e.x, e.y, e.z) } break
         case 'bow': if (see(e.x, e.y)) { S.at('bow', e.x, e.y, 0.3); S.at('arrowFly', e.x, e.y, 0.1, 1.6) } break
         case 'arrowHit': if (see(e.x, e.y)) { S.at('arrowHit', e.x, e.y, 0.4); fx.chips(e.x, e.z, -e.y, 3, [0.6, 0.5, 0.4], 1.6, 0.06) } break
@@ -871,7 +869,7 @@ export class Game {
         case 'catapult': if (w.buildings.some((b) => b.x === e.x && b.y === e.y)) { S.at('catapult', e.x, e.y, 0.95, 1, 90); S.at('arrowFly', e.x, e.y, 0.6, 1, 70) } else { S.at('catapult', e.x, e.y, 0.75); S.at('arrowFly', e.x, e.y, 0.5, 1, 60) } break
         case 'winding': if (see(e.x, e.y)) S.at('wood', e.x, e.y, 0.45, 1, 45); break
         case 'blow': { const u = w.unit(e.id!), bash = e.kind === 'bash'; if (u && see(e.x, e.y)) { const yaw = u.on && u.ctrl ? u.ctrl.yaw : bash ? u.aimYaw : u.yaw; if (this.view.life.knock(w, e.x, e.y, Math.cos(yaw), Math.sin(yaw), bash ? 1.9 : 2.3, bash ? 7 : 24, bash ? 0.3 : 0.2)) S.at(bash ? 'arrowWood' : 'hitBuilding', e.x, e.y, bash ? 0.28 : 0.4) } break }
-        case 'boom': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, this.view.life.boom(w, e.x, e.y, e.z, e.yaw, e.kind === 'big') ? 0.95 : 0.7, 1, 90); S.at('catapult', e.x, e.y, 0.6, 1, 60); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < this.eye.span * .52) this.eye.shake = Math.max(this.eye.shake, this.hero ? .76 : .3) } break
+        case 'boom': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, this.view.life.boom(w, e.x, e.y, e.z, e.yaw, e.kind === 'big') ? 0.95 : 0.7, 1, 90); S.at('catapult', e.x, e.y, 0.6, 1, 60) } break
         case 'death': if (see(e.x, e.y)) { if (e.kind === 'catapult') { S.at('hitBuilding', e.x, e.y, 0.8, 1, 80); fx.chips(e.x, e.z + 1.5, -e.y, 12, [0.5, 0.36, 0.22], 3.4, 0.14); fx.chips(e.x, e.z + 0.9, -e.y, 14, [0.3, 0.18, 0.09], 4.2, 0.2); fx.chips(e.x, e.z + 0.9, -e.y, 8, [0.16, 0.1, 0.06], 3.6, 0.16); fx.dust(e.x, e.z + 0.4, -e.y, 7, 1.6) } else S.at('death', e.x, e.y, 0.5); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
         case 'collapse': if (see(e.x, e.y)) { if (e.kind === 'corner') { S.at('hitBuilding', e.x, e.y, 0.7, 1, 50); fx.collapse(e.x, e.z, -e.y, 3) } else S.at('collapse', e.x, e.y, 0.8) } break
         case 'hammer': if (e.kind === 'chop') S.at('arrowWood', e.x, e.y, 0.34, 1, 45); else S.at(e.kind !== 'rock' && Math.random() < 0.15 ? 'wood' : 'hammer', e.x, e.y, 0.34); break
@@ -894,7 +892,7 @@ export class Game {
         case 'fallen': if (e.team === this.team) S.play('alert', 0.6); if (e.team === this.team) this.note(e.kind === 'king' ? `King David has fallen! He will rise again at the Temple in ${RULES.respawn} s` : `Jonathan has fallen! He will return to the Temple in ${RULES.respawn} s`, 18, true); else this.note(`The enemy's ${e.kind === 'king' ? 'king' : 'Jonathan'} has fallen`, 16); break
         case 'risen': if (e.team === this.team) { this.note(`${TROOPS[e.kind].name} has returned to the Temple${e.kind === 'jonathan' ? ' (J: play him)' : ''}`, 30); S.play('ready', 0.5) } break
         case 'note': if (e.team === this.team) { this.note(e.text, e.bad ? 31 : 26, e.bad, e.x !== undefined ? { x: e.x, y: e.y! } : undefined); S.play(e.bad ? 'error' : 'click', 0.4) } break
-        case 'cannon': S.at('cannon', e.x, e.y, 0.9, 0.95); if (see(e.x, e.y)) fx.cannon(e.x, e.z, -e.y, e.yaw!); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 22) this.eye.shake = Math.max(this.eye.shake, this.hero ? 0.5 : 0.16); break
+        case 'cannon': S.at('cannon', e.x, e.y, 0.9, 0.95); if (see(e.x, e.y)) fx.cannon(e.x, e.z, -e.y, e.yaw!); break
         case 'ball': if (see(e.x, e.y)) { if (e.kind === 'water') { fx.splash(e.x, e.z, -e.y); S.at('arrowGround', e.x, e.y, 0.5, 1, 90) } else { S.at('hitBuilding', e.x, e.y, 0.8, 1, 90); fx.chips(e.x, e.z + 0.4, -e.y, e.kind === 'wood' ? 14 : 10, e.kind === 'wood' ? [0.5, 0.36, 0.22] : [0.46, 0.38, 0.27], 4.2, 0.17); fx.dust(e.x, e.z + 0.3, -e.y, 5, 1.2) } } break
         case 'sunk': if (see(e.x, e.y) || e.team === this.team) { S.at('collapse', e.x, e.y, 1, 0.8); fx.chips(e.x, 2, -e.y, 26, [0.42, 0.29, 0.17], 5, 0.2) } if (e.team !== this.team && see(e.x, e.y)) this.note('Enemy ship sunk', 16, false, { x: e.x, y: e.y }); break
         case 'mended': if (e.team === this.team || see(e.x, e.y)) S.at('hitBuilding', e.x, e.y, 0.3, 1, 45); break

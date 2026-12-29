@@ -29,7 +29,8 @@ export class Lead {
   /** what a click would do, under the crosshair; and a line on how one commands, for the hero's card */
   hint: { text: string; bad: boolean } | null = null; how = ''
   /** the overview to come back to, if it was there that V was pressed */
-  private from: { x: number; y: number; yaw: number } | null = null
+  private backPose?: number[]
+  private from: { x: number; y: number; yaw: number; z?: number } | null = null
   private sent = ''; private told = -1; private hit = new Press(); private alt = new Press(); private quiet = 0
   private latch = false; private tap = { c: '', t: 0 }
   private notch = { n: 0, at: 0 }; private pull = 0; private drew = -9999; private mid = false; private tele = { a: 0, b: 0, t: 1 }
@@ -58,7 +59,8 @@ export class Lead {
     if (was === u) return true
     if (!playable(u)) { g.try(ONLY); return false }
     if (!this.free(u)) { g.try('Another player leads him'); return false }
-    if (u.rider && !g.world.ship(u.rider.ship)?.landed) { g.try(`${u.r.name} is aboard the ship: land it first`); return false }
+    const current = this.last ? g.world.unit(this.last) : g.king
+    if (u.rider && current && !current.dead && current !== u) { g.try(`${u.r.name} is aboard the ship: disembark first`); return false }
     if (was) { if (was.ctrl) g.do({ c: 'free', u: [was.id] }); if (was.r.hero && g.world.command.followers(was.id).length) g.do({ c: 'unfollow', id: was.id }) }
     e.show(null)
     g.hero = true; this.id = this.last = u.id; g.placing = null; g.mode = null; g.draft = []; g.keys.clear(); g.ships = []; g.port = null; g.bld = null
@@ -72,10 +74,12 @@ export class Lead {
   /** one came to his eyes from above, and goes back there */
   get above() { return !!this.from }
   /** for a battle that is kept: who is in hand, how one looks past him; and all of it again */
-  get kept() { const e = this.g.eye; return { led: this.g.hero ? this.id : 0, look: e.pose, first: e.first, from: this.from } }
-  again(k: { led: number; look: number[]; first: boolean; from: Lead['from'] }) {
+  get kept() { const e = this.g.eye; return { led: this.g.hero ? this.id : 0, last: this.last, backPose: this.backPose, look: e.pose, first: e.first, from: this.from } }
+  again(k: { led: number; last?: number; backPose?: number[]; look: number[]; first: boolean; from: Lead['from'] }) {
     const g = this.g, u = k.led ? g.world.unit(k.led) : null
+    this.last = k.led || k.last || 0
     if (!u || !this.take(u)) return
+    this.backPose = k.backPose
     if (k.first) g.eye.through(true)
     g.eye.pose = k.look; g.eye.still(); this.from = k.from
   }
@@ -84,7 +88,7 @@ export class Lead {
     const g = this.g, u = this.unit, e = g.eye
     if (!g.hero) return
     if (u?.ctrl) g.do({ c: 'free', u: [u.id] })
-    g.hero = false; this.from = null; this.cmd = this.chain = this.freed = false; this.hint = null; g.mode = null; g.draft = []; g.keys.clear(); this.tele = { a: 0, b: 0, t: 1 }; e.tele = 0
+    g.hero = false; this.from = null; this.backPose = undefined; this.cmd = this.chain = this.freed = false; this.hint = null; g.mode = null; g.draft = []; g.keys.clear(); this.tele = { a: 0, b: 0, t: 1 }; e.tele = 0
     e.enter(false); e.go(e.x, e.y, true)
     if (document.pointerLockElement) document.exitPointerLock()
   }
@@ -95,10 +99,16 @@ export class Lead {
     const g = this.g, e = g.eye
     if (on === e.first || on && (g.hero ? this.unit : this.choice())?.r.siege) return
     if (on) {
-      const back = g.hero ? null : { x: e.target.x, y: e.target.y, yaw: e.yaw }
+      const back = g.hero ? null : { ...e.target, yaw: e.yaw }
       if (!g.hero) { if (!this.choice()) { g.note('First person: no hero is standing', 30, true); return } if (!this.take()) return; e.hyaw = back!.yaw + Math.PI / 2 }
+      this.backPose = back ? undefined : e.pose
       e.show(null); this.from = back; e.through(true)
-    } else if (this.from && !stay) { const b = this.from; this.leave(); e.go(b.x, b.y, true); e.face(b.yaw) } else { this.from = null; if (stay) { e.hz = 0; e.calm() } e.through(false) }
+    } else if (this.from && !stay) {
+      const b = this.from; this.leave(); e.go(b.x, b.y, true); e.face(b.yaw); if (b.z !== undefined) e.restoreZoom(b.z)
+    } else {
+      if (stay) { e.hz = 0; e.calm() } else if (this.backPose) e.pose = this.backPose
+      this.from = null; this.backPose = undefined; e.through(false)
+    }
   }
   /** J: the other hero, from any view */
   other() { const g = this.g, u = g.hero ? this.unit : null, to = u?.kind === 'jonathan' ? g.king : this.jonathan ?? (g.hero ? null : g.king); if (to) this.take(to) }
@@ -107,10 +117,16 @@ export class Lead {
   lock() { void Promise.resolve(document.querySelector<HTMLCanvasElement>('#view')?.requestPointerLock()).catch(() => {}) }
 
   // ---------------------------------------------------------------- keys
+  direction(c: string) {
+    if (!WAYS.includes(c)) return
+    const now = performance.now()
+    if (this.tap.c === c && now - this.tap.t < RUN) this.latch = true
+    this.tap = { c, t: now }
+  }
+  get fast() { return this.latch }
   key(e: KeyboardEvent): void {
-    const g = this.g, c = e.code, k = this.unit, w = g.world, d = /^Digit([1-6])$/.exec(c), now = performance.now()
+    const g = this.g, c = e.code, k = this.unit, w = g.world, d = /^Digit([1-6])$/.exec(c)
     if (!k) return
-    if (WAYS.includes(c)) { if (this.tap.c === c && now - this.tap.t < RUN) this.latch = true; this.tap = { c, t: now }; return }
     if (d) { g.group(+d[1], e.ctrlKey || e.altKey, false); if (!g.sel.length) g.note(`No platoon ${d[1]}`, 26); return }
     switch (c) {
       case 'KeyV': this.eyes(!g.eye.first); break
@@ -120,7 +136,7 @@ export class Lead {
       case 'KeyC': this.follow(k); break
       case 'KeyJ': this.other(); break
       case 'KeyN': this.postcard(); break
-      case 'Home': g.eye.level(); break
+      case 'Home': g.eye.level(Math.atan2(g.card.at.z - g.card.to.z, g.card.to.x - g.card.at.x)); break
       case 'KeyP': if (this.cmd) this.patrol(k); else g.onPause(); break
       case 'KeyZ': if (k.on) { if (!w.mounts.flying(k)) g.do({ c: 'dismount', u: [k.id] }) } else g.do({ c: 'ride', id: k.id, s: 0 }); break
       // (on the ground Shift gets him up and down; in the air it is the lion's dive)
@@ -129,7 +145,7 @@ export class Lead {
       case 'AltLeft': case 'AltRight': this.freed = true; if (document.pointerLockElement) document.exitPointerLock(); break
     }
   }
-  up(c: string) { if ((c === 'AltLeft' || c === 'AltRight') && this.freed) { this.freed = false; if (this.g.hero && !this.g.paused) this.lock() } }
+  up(c: string) { if (this.latch && !WAYS.some((d) => this.g.keys.has(d))) this.latch = false; if ((c === 'AltLeft' || c === 'AltRight') && this.freed) { this.freed = false; if (this.g.hero && !this.g.paused) this.lock() } }
   /** Esc: a patrol's points, then the chosen, then command mode; false: nothing of it was there */
   escape() {
     const g = this.g
@@ -307,7 +323,6 @@ export class Lead {
   private steer(k: Unit) {
     const g = this.g, q = g.keys, now = performance.now()
     const shift = q.has('ShiftLeft') || q.has('ShiftRight'), pad = g.pad, f = +(q.has('KeyW') || q.has('ArrowUp')) - +(q.has('KeyS') || q.has('ArrowDown')) + r20(pad.ly), r = +(q.has('KeyD') || q.has('ArrowRight')) - +(q.has('KeyA') || q.has('ArrowLeft')) + r20(pad.lx), a = Math.round(g.eye.hyaw * 50) / 50, c = Math.cos(a), s = Math.sin(a)
-    if (!f && !r) this.latch = false
     const hit = this.hit.tell(q.has('hit') || this.pad.hit), alt = this.alt.tell((q.has('alt') || this.pad.alt) && !this.cmd)
     if (this.quiet) { if (k.praying || now > this.quiet || f || r) this.quiet = 0; else return }
     if (k.praying) return

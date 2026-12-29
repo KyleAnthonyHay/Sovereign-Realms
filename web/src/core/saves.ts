@@ -17,7 +17,7 @@ export interface Kept {
   /** whom he had in hand and how he looked past him, and whom he had chosen */
   mine?: Mine
 }
-export interface Mine { led: number; look: number[]; first: boolean; from: { x: number; y: number; yaw: number } | null; sel: number[]; ships: number[]; bld: number }
+export interface Mine { led: number; last?: number; backPose?: number[]; look: number[]; first: boolean; from: { x: number; y: number; yaw: number; z?: number } | null; sel: number[]; ships: number[]; bld: number }
 /** why it cannot be loaded, in the original's words (VLSave.cpp, ProblemOf), or null */
 export const problem = (k: Kept): string | null => k.age > RULES_AGE || (k.form ?? 0) > SNAP ? 'Saved by a newer version of the game' : k.age === RULES_AGE && !k.cut || k.snap && k.form === SNAP ? null : 'Saved by an older version: it can no longer be loaded'
 let base: Promise<IDBDatabase> | null = null
