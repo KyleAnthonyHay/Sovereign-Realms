@@ -32,9 +32,15 @@ export interface Hand {
   pull: number; hits: number
   /** a short click: the whole draw takes seven tenths of its time */
   quick?: boolean
+  /** while the last arrow leaves: the button held again (1), pressed and let go (2: one more shot), locked (3) */
+  next?: number
+  /** seconds a drawn arrow has waited for him to face its mark */
+  late?: number
 }
 /** let go within so many seconds of the hand's way to the quiver; how long the draw then takes (VLArcherCombat.cpp, QuickScale) */
 const TAP = 0.12, QUICK = 0.7
+/** he faces his mark when he is within six degrees of it */
+const FACING = 0.10472
 
 export class Hands {
   private w: World
@@ -63,21 +69,23 @@ export class Hands {
     if (w.temples.guard(u)) return
     if (r.siege) { w.stones.drive(u); return }
     this.blow(u)
-    const aim = u.on ? null : this.facing(u)
-    if (aim !== null) u.yaw = turn(u.yaw, aim, (u.bow ? BOW_TURN : TURN) * DT)
+    const aim = u.on && !this.turnsHorse(u) ? null : this.facing(u)
+    if (aim !== null) u.yaw = turn(u.yaw, aim, (u.bow && u.bow < 5 ? BOW_TURN : TURN) * DT)
     else if (m > 0.1) u.yaw = turn(u.yaw, atan2(c.y, c.x), 11 * DT)
     else if (c.look && !u.on) u.yaw = turn(u.yaw, c.yaw, 9.4248 * DT)        // (standing with the glass up he turns with it)
-    w.travel(u, c.x, c.y, m > 0.1 ? (u.bow ? r.walk * (u.on ? 1 : u.bow === 5 ? 0.45 : 0.2) : c.look ? r.walk * 0.6 : c.run ? r.run : r.walk) : 0)
+    w.travel(u, c.x, c.y, m > 0.1 ? (u.bow && u.bow < 5 ? (u.on ? (c.run ? r.run : r.walk) : r.walk * 0.2) : c.look ? r.walk * 0.6 : c.run ? r.run : r.walk) : 0)
     w.rescue(u)
     u.homeX = u.x; u.homeY = u.y
     if (!u.on && !u.fly) w.fleet.tryHero(u)
   }
   /** the way he is to face for his blow, his shot or his eyes (null: the way he goes) */
-  facing(u: Unit): number | null { const c = u.ctrl!; return u.bow && u.swing >= 0 ? this.bearing(u) : c.eyes || this.of(u).face > 0 ? c.yaw : null }
+  facing(u: Unit): number | null { const c = u.ctrl!; return u.bow && u.bow < 5 && u.swing >= 0 ? this.bearing(u) : c.eyes || this.of(u).face > 0 ? c.yaw : null }
+  /** a horse that stands turns with the bow drawn on its back; one that runs goes on where it is going */
+  private turnsHorse(u: Unit) { return u.bow > 0 && u.bow < 5 && u.swing >= 0 && !u.fly && !this.w.unit(u.on)?.fly && hyp(u.vx, u.vy) < 1.5 }
   /** his blow or his shot, if he is at one */
   blow(u: Unit): boolean {
     const w = this.w, c = u.ctrl!, h = this.of(u), lion = u.fly ?? (u.on ? w.unit(u.on)?.fly : null)
-    if (h.wait && !c.hit && !c.alt) h.wait = false
+    if (h.wait && !c.alt && (u.r.ranged || !c.hit)) h.wait = false
     h.face = Math.max(0, h.face - DT)
     // on the lion the left button is the lion's, the right the rider's own
     if (lion && c.hit) w.mounts.pounce(u)
@@ -125,52 +133,67 @@ export class Hands {
   private men(u: Unit, d: number) { const w = this.w, l = w.around(u.x, u.y, d, 1 - u.team); for (const e of w.decks) if (!e.dead && e.team !== u.team && (e.rider!.ship === u.rider?.ship || hyp(e.x - u.x, e.y - u.y) <= d)) l.push(e); return l }
 
   // ---------------------------------------------------------------- the bow
-  private bearing(u: Unit) { const a = u.ctrl!.aim; if (!a || u.bow === 5) return u.ctrl!.yaw; const x = a[0] - u.x, y = a[1] - u.y; return hyp(x, y) < 0.3 ? u.ctrl!.yaw : atan2(y, x) }
+  private bearing(u: Unit) { const a = u.ctrl!.aim; if (!a) return u.ctrl!.yaw; const x = a[0] - u.x, y = a[1] - u.y; return hyp(x, y) < 0.3 ? u.ctrl!.yaw : atan2(y, x) }
   /** the right button draws and holds, let go it looses (let go early, the draw is finished first; a Spy's string already moving
    *  looses at once, weaker); the left with it held locks the draw, alone it is a blow with the bow */
   private bow(u: Unit, h: Hand, lion: boolean): boolean {
     const w = this.w, c = u.ctrl!, big = u.kind === 'longbowman', spy = u.kind === 'spy', FULL = drawOf(u.kind), hit = c.hit && !(u.was & 1) && !lion && !spy, alt = c.alt && !(u.was & 2)
     u.was = +c.hit + 2 * +c.alt
-    if (u.bow === 4 && u.swing < 0 && !c.alt) u.bow = 0
-    if (u.swing < 0 && u.bow !== 4) {
-      if (c.alt && !h.wait && u.cool <= 0) { u.bow = 1; u.swing = 0; u.struck = h.quick = false; h.pull = 1 }
-      else if (hit && u.cool <= 0) { u.bow = 5; u.swing = 0; u.struck = false; w.emit({ e: 'swing', x: u.x, y: u.y, z: u.z + 1, id: u.id }) } else { u.bow = 0; return false }
+    if (u.swing < 0) {
+      if (c.alt && !h.wait) this.reach(u, h, 1)
+      else if (hit) { u.bow = 5; u.swing = 0; u.struck = false; w.emit({ e: 'swing', x: u.x, y: u.y, z: u.z + 1, id: u.id }) } else { u.bow = 0; return false }
     }
-    if (u.swing < 0) return false
-    // (seen before this step is added: the button is up again before the hand has got to the quiver)
-    if (u.bow === 1 && !c.alt && !u.struck && u.swing < TAP) h.quick = true
-    u.aimYaw = this.bearing(u); u.swing += h.quick && u.bow < 3 && !u.struck ? DT / QUICK : DT
     if (u.bow === 5) {
+      // (a blow with the bow, the way he faces; he walks on as he was)
       const T = big ? 0.65 : 0.42
+      u.aimYaw = u.yaw; u.swing += DT
       if (!u.struck && u.swing >= T * 0.45) {
         u.struck = true; w.emit({ e: 'blow', x: u.x, y: u.y, z: u.z, id: u.id, kind: 'bash' })
-        for (const e of this.men(u, 1.9)) { const d = hyp(e.x - u.x, e.y - u.y); if (d <= 1.9 && (d < 0.1 || cos(atan2(e.y - u.y, e.x - u.x) - c.yaw) > 0.3) && Math.abs(e.z - u.z) < 2) { w.hurt(e, big ? 20 : 10, u.team, u.id); w.emit({ e: 'hit', x: e.x, y: e.y, z: e.z + 1.1 }); break } }
+        for (const e of this.men(u, 1.9)) { const d = hyp(e.x - u.x, e.y - u.y); if (d <= 1.9 && (d < 0.1 || cos(atan2(e.y - u.y, e.x - u.x) - u.yaw) > 0.3) && Math.abs(e.z - u.z) < 2) { w.hurt(e, big ? 20 : 10, u.team, u.id); w.emit({ e: 'hit', x: e.x, y: e.y, z: e.z + 1.1 }); break } }
       }
-      if (u.swing > T) { u.swing = -1; u.bow = 0; u.cool = 0.1 }
+      if (u.swing > T) { u.swing = -1; u.bow = 0 }
       return true
     }
+    // (seen before this step is added: the button is up again before the hand has got to the quiver)
+    if (u.bow === 1 && !c.alt && !u.struck && u.swing < TAP && !h.quick) { h.quick = true; u.swing /= QUICK }
+    u.aimYaw = this.bearing(u); u.swing += h.quick && u.bow < 3 && !u.struck ? DT / QUICK : DT
     if (!u.struck) {
       let go = false
       if (u.bow === 1) {
         if (!c.alt) { const pull = (u.swing - nockOf(u.kind)) / (FULL - nockOf(u.kind)); if (spy && pull > 0) { h.pull = 0.4 + 0.6 * Math.min(1, pull); go = true } else u.bow = 2 } else if (hit) u.bow = 3
-      } else if (u.bow === 3) { if (hit) { u.bow = 0; u.swing = -1; u.cool = 0.1; h.wait = true; return false } if (alt) u.bow = 2 }
+      } else if (u.bow === 3) { if (hit) { u.bow = 0; u.swing = -1; h.wait = true; return false } if (alt) { u.bow = 2; h.wait = true } }
+      else if (h.pull < 1) go = true
       if (u.bow === 2 && u.swing >= FULL) go = true
+      // (not before he faces it; but he does not wait for ever)
+      if (go && !(u.on && !this.turnsHorse(u)) && Math.abs(turn(u.yaw, u.aimYaw, FACING) - u.aimYaw) > 1e-6 && (h.late = (h.late ?? 0) + DT) <= 0.7) { if (u.bow === 1) u.bow = 2; go = false }
       if (!go) { u.swing = Math.min(u.swing, FULL); return true }
-      u.struck = true; u.swing = FULL; u.bow = 4; this.loose(u, h.pull)
+      u.struck = true; u.swing = FULL; u.bow = 4; h.next = 0; this.loose(u, h.pull)
+      return true
     }
-    if (u.swing > FULL + looseOf(u.kind)) { u.swing = -1; u.cool = 0 }
+    // the string is let go: what the button does meanwhile is the next shot's
+    if (h.next === 3) { if (hit) { h.next = 0; h.wait = true } else if (alt) { h.next = 2; h.wait = true } }
+    else if (c.alt && !h.wait) h.next = hit ? 3 : 1
+    else if (h.next === 1) h.next = 2
+    if (u.swing > FULL + looseOf(u.kind)) { if (h.next) this.reach(u, h, h.next); else { u.swing = -1; u.bow = 0 } }
     return true
   }
+  /** a hand goes to the quiver: for as long as the button is held (1), for one shot (2), with the draw locked (3) */
+  private reach(u: Unit, h: Hand, how: number) { u.bow = how; u.swing = 0; u.struck = h.quick = false; h.pull = 1; h.next = 0; h.late = 0 }
   /** his arrow, to the very point under the crosshair; it strikes whatever it meets on the way there and beyond */
   private loose(u: Unit, pull: number) {
-    const w = this.w, c = u.ctrl!, z0 = u.z + u.jump + (u.on ? 1.9 : 1.4)
-    let [x, y, z] = c.aim ?? this.ahead(u, c.yaw, c.far), dx = x - u.x, dy = y - u.y, l = hyp(dx, dy)
-    // (too near to aim at: the same way, a little further off)
-    if (l < 2) { const a = l > 0.05 ? atan2(dy, dx) : c.yaw; dx = cos(a) * 2; dy = sin(a) * 2; l = 2 }
-    const s = 0.0052 * hyp(l, z - z0), a = w.random() * 6.2832, q = w.random() * s
-    x = u.x + dx - (dy / l) * cos(a) * q; y = u.y + dy + (dx / l) * cos(a) * q; z += sin(a) * q
-    const d = hyp(x - u.x, y - u.y, z - z0), T = Math.max(0.02, d / (arrowSpeed(u.kind) * pull))
-    w.shots.push({ id: w.uid++, kind: 'arrow', team: u.team, x0: u.x, y0: u.y, z0, x1: x, y1: y, z1: z, t: 0, T, arc: arcOf(d, T), target: 0, building: false, dmg: u.r.dmg * pull, vsB: u.r.vsBuilding, from: u.id, free: true })
+    const w = this.w, c = u.ctrl!, z0 = u.z + u.jump + (u.on ? 1.9 : 1.4), speed = arrowSpeed(u.kind)
+    let [x, y, z] = c.aim ?? this.ahead(u, c.yaw, c.far)
+    if (hyp(x - u.x, y - u.y) < 0.05) { x = u.x + cos(c.yaw) * 0.05; y = u.y + sin(c.yaw) * 0.05 }
+    // off by up to 0.3 degrees: on the ground a point of the ground so far from it (a flat arrow turned by that much would come down
+    // metres beyond), else across the shot
+    const dx = x - u.x, dy = y - u.y, l = hyp(dx, dy), a = w.random() * 6.2832, q = 0.005236 * hyp(l, z - z0) * Math.sqrt(w.random()), g = w.map.stand(x, y)
+    if (q > 0.005) {
+      if (Math.abs(z - g) < 0.12) { x += cos(a) * q; y += sin(a) * q; z += w.map.stand(x, y) - g }
+      else { x -= (dy / l) * cos(a) * q; y += (dx / l) * cos(a) * q; z += sin(a) * q }
+    }
+    // (one loosed early is slower, under the pull of a full one: it flies in a higher bow)
+    const far = Math.max(0.05, hyp(x - u.x, y - u.y)), T0 = Math.max(0.02, far / speed), d = hyp(x - u.x, y - u.y, z - z0), T = Math.max(0.02, d / (speed * pull)), k = T / T0
+    w.shots.push({ id: w.uid++, kind: 'arrow', team: u.team, x0: u.x, y0: u.y, z0, x1: x, y1: y, z1: z, t: 0, T, arc: arcOf(far, T0) * k * k, target: 0, building: false, dmg: u.r.dmg * pull, vsB: u.r.vsBuilding, from: u.id, free: true })
     w.emit({ e: 'bow', x: u.x, y: u.y, z: z0 })
   }
   /** without a point to aim at: a man's height over the ground, so far off */

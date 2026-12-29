@@ -911,7 +911,7 @@ export class Fleet {
     if (aim !== null) { r.yaw = wrap(r.yaw + clamp(wrap(s.yaw - aim - r.yaw), -15.7 * DT, 15.7 * DT)); u.yaw = wrap(s.yaw - r.yaw) }
     if (s.team === u.team && this.seatOf(s, u) < 0 && this.seat(s, u) < 0 && !r.idle) { r.idle = 1; this.say(u.team, 'No room aboard', true) }
     if (m < 0.1) { r.push = 0; if (s.team !== u.team && !this.foes(u, s).length) this.capture(s, u.team); return }
-    const fx = cos(s.yaw), fy = sin(s.yaw), a = c.x * fx + c.y * fy, b = c.x * fy - c.y * fx, v = u.bow ? u.r.walk * 0.2 : c.run ? u.r.run : u.r.walk
+    const fx = cos(s.yaw), fy = sin(s.yaw), a = c.x * fx + c.y * fy, b = c.x * fy - c.y * fx, v = u.bow && u.bow < 5 ? u.r.walk * 0.2 : c.run ? u.r.run : u.r.walk
     if (s.kind === 'hulk' && this.walkHold(u, r, s, a * v, b * v)) return
     const [nx, ny] = deckClamp(p, r.x, r.y, r.x + a * v * DT, r.y + b * v * DT)
     const moved = hyp(nx - r.x, ny - r.y)
