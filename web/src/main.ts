@@ -282,7 +282,9 @@ async function begin() {
     open(veil([h('div.sheet.panel.fin', null, icon(won ? I.crown : I.skull, 48), h('h2', { style: won ? '' : 'color:var(--red)' }, won ? 'VICTORY' : 'DEFEAT'), h('p', { style: 'margin-bottom:14px' }, `${g.world.buildings.some((b) => b.kind === 'castle' && b.team !== g.world.over && b.hp > 0) ? (won ? (g.link.online ? 'The other player left the match' : 'The enemy gave up') : 'You gave up') : won ? 'The enemy\'s Temple has fallen' : 'Your Temple has fallen'}.`),
       h('table.stats', { style: 'margin-bottom:12px' }, ...[['Time', clock(g.world.time)], ['Map', a.map.meta.name], g.link.online ? ['Match', 'Multiplayer'] : ['Difficulty', DIFFICULTY[g.setup.difficulty]]].map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, v)))),
       h('table.stats', null, h('tr', null, h('th', null, ''), h('th', null, 'You'), h('th', null, 'Enemy')), row('Troops recruited', R.trained, E.trained), row('Troops lost', R.lost, E.lost), row('Enemies slain', R.killed, E.killed), row('Buildings lost', R.lostBuildings, E.lostBuildings), row('Enemy buildings razed', R.razed, E.razed), row('Gold mined', Math.round(R.mined), Math.round(E.mined))),
-      h('div.foot', null, room ? null : big('Play again', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go'), big('Main menu', () => { room?.leave(); room = null; void leave() }), big('Keep watching', () => open(null))))]), () => open(null))
+      h('div.foot', null, room ? null : big('Play again', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go'), big('Main menu', () => { room?.leave(); room = null; void leave() })),
+      // (the third under the two, as wide as both: VLHUDMenus.cpp)
+      h('div.foot', { style: 'margin-top:8px' }, big('Keep watching', () => open(null))))]), () => open(null))
   }
 
   // ------------------------------------------------------------ a battle
