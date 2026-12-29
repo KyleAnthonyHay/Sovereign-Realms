@@ -3,7 +3,7 @@ import type { Game } from '../game.ts'
 import { GROUPS } from '../game.ts'
 import { MOUNT } from '../sim/mounts.ts'
 import { BUILDABLE, BUILDINGS, RULES, TROOPS, type BuildingKind, type UnitKind } from '../core/rules.ts'
-import { FLEET } from '../core/ships.ts'
+import { FLEET, SHIPS } from '../core/ships.ts'
 import type { Harbour, Ship } from '../sim/fleet.ts'
 import type { Building } from '../sim/world.ts'
 import { DevPanel } from './dev.ts'
@@ -23,6 +23,8 @@ import './panels.css'
 
 const GROUP_TABS = ['Economy', 'Military', 'Defence'] as const
 const show = (e: HTMLElement, on: boolean) => { if (e.hidden === on) e.hidden = !on }
+/** the harbour's card, while Alt is held */
+const PORT = `\nClick it: build a new ship (launched into a free slip here when it is done) or repair your ships lying by it.\nA troop ship costs ${SHIPS.troopship.gold} gold + ${SHIPS.troopship.food} food and takes ${SHIPS.troopship.time} s to build; ${FLEET.max} ships at most, those being built included.`
 /** what a tower's order to shoot at the ground does */
 const AIM = 'Then click a spot, a foe or a foe\'s building: it shoots there until given another order, within its reach.\nNo friendly fire: it never shoots at your own, and its shots never hurt them.\nS, or a right click on the building itself: it shoots by itself again.'
 const cost = (gold: number, food: number, R: { gold: number; food: number }) => h('span', null, gold ? h('span.cost' + (R.gold < gold ? '.no' : ''), null, icon(I.coin, 14), String(gold)) : null, food ? h('span.cost' + (R.food < food ? '.no' : ''), null, icon(I.food, 14), String(food)) : null)
@@ -73,7 +75,7 @@ export class Hud {
     // (what follows the pointer is moved every frame)
     const m = g.hoverMine, port = g.hoverPort, ship = g.hover && 'plan' in g.hover ? g.hover : null, aboard = ship && ship.team === g.team && g.sel.length > 0
     show(this.tip, (m >= 0 || !!port || !!aboard) && !g.hero && !g.placing && g.mode !== 'unload')
-    if (port && !g.placing) { set(this.tip, port.team === g.team ? 'Harbour. Click: build or repair ships' : 'Enemy Harbour. The enemy builds and mends its ships here'); this.place(this.tip) }
+    if (port && !g.placing) { set(this.tip, (port.team === g.team ? 'Harbour. Click: build or repair ships' : 'Enemy Harbour. The enemy builds and mends its ships here') + ((g.keys.has('AltLeft') || g.keys.has('AltRight')) && port.team === g.team ? PORT : '')); this.place(this.tip) }
     if (aboard) { set(this.tip, ship.landed ? `Right-click: go aboard (${ship.plan.cap - g.world.fleet.soldiers(ship)} places left)` : 'Its gangplank is not out: land it first'); this.place(this.tip) }
     if (m >= 0) { const L = BUILDINGS.mine.levels[0]; set(this.tip, `Free gold mine: a Builder can claim it for ${L.gold} gold`); this.place(this.tip) }
     const say = m < 0 && !port && !aboard ? this.works.says() : null
