@@ -34,7 +34,8 @@ export class Solo implements Link {
   /** steps given so far, and how many of a kept battle are still to be run again */
   n = 0; private until = 0; private at = 0
   private q: Cmd[] = []
-  constructor(kept?: { log: Log; steps: number }) { if (kept) { this.log = kept.log; this.until = kept.steps } }
+  /** `there`: its state was put back, nothing is to be run again */
+  constructor(kept?: { log: Log; steps: number }, there = false) { if (kept) { this.log = kept.log; this.until = kept.steps; if (there) { this.n = kept.steps; this.at = kept.log.length } } }
   get behind() { return Math.max(0, this.until - this.n) }
   send(c: Cmd) { if (!this.behind) this.q.push(c) }
   next(): Given {

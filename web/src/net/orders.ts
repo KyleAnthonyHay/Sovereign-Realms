@@ -18,7 +18,7 @@ export type Act =
   | { c: 'patrol'; u: number[]; p: [number, number][]; s?: Shape }
   | { c: 'fell'; u: number[]; i: number; q?: 1 } | { c: 'form'; u: number[]; s: Shape } | { c: 'guard'; u: number[]; id: number; n?: number } | { c: 'roam'; u: number[] } | { c: 'ground'; u: number[]; x: number; y: number }
   | { c: 'aim'; b: number; x?: number; y?: number; id?: number } | { c: 'corners' | 'unrally'; b: number } | { c: 'feed'; b: number; n: number }
-  | { c: 'stop' | 'free' | 'dismiss'; u: number[] }
+  | { c: 'stop' | 'free' | 'dismiss' | 'unqueue'; u: number[] }
   | { c: 'stance'; u: number[]; s: Stance }
   | { c: 'place'; k: BuildingKind; x: number; y: number; r: number; u: number[]; q?: 1 }
   | { c: 'claim'; i: number; u: number[]; q?: 1 }
@@ -82,6 +82,7 @@ export class Orders {
       case 'unrally': { const b = this.site(team, m.b); if (b) b.rally = null; break }
       case 'feed': { const b = this.site(team, m.b); if (b && num(m.n)) b.feed = Math.max(0, Math.min(9, m.n | 0)); break }
       case 'stop': w.stop(us); break
+      case 'unqueue': for (const u of us) if (u.kind === 'builder') u.queue.length = 0; break
       case 'platoon': if (slot >= 0) P.join(this.own(team, m.u), slot, !!m.m); break
       case 'lead': { const u = w.unit(m.id); if (u?.team === team) P.lead(u); break }
       case 'flag': if (slot >= 0) P.setFlag(team, slot); break

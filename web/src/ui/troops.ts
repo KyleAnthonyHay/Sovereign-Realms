@@ -90,7 +90,7 @@ export class TroopPanels {
     const r = C.patrolOf(u), g = C.guardOf(u), f = C.following(u), c = C.chainOf(u)
     if (r) return `Patrolling (${r.pts.length} points)`
     if (c) { const k = c.items.length; if (k > 1) return `${k} orders, one after another` }
-    if (u.kind === 'builder') { const k = u.queue.length + (u.order.t !== 'idle' ? 1 : 0); if (k) return `${k} ${k === 1 ? 'order' : 'orders'} queued` }
+    if (u.kind === 'builder') { const k = u.queue.length; if (k) return `${k} ${k === 1 ? 'order' : 'orders'} queued (Esc clears)` }
     return u.order.t === 'amove' ? 'Attack-move' : g ? (g.n ? `Guarding platoon ${g.n}` : `Guarding ${name(g.ward)}`) : C.roaming(u) ? 'Roaming' : f ? `Following ${name(f)}` : u.on ? 'Mounted' : u.kind === 'lion' && !u.under ? 'V for first person / Shift nearby to ride' : ''
   }
   private line(us: Unit[]): string {

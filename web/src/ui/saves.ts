@@ -1,7 +1,7 @@
 // SAVE GAME and LOAD GAME, after VLHUDSaves.cpp: five slots, the quicksave and the autosave; each asks in its own row
 // before anything is lost. The saves themselves: core/saves.ts.
 import type { Kept } from '../core/saves.ts'
-import { AUTO, QUICK, SLOTS } from '../core/saves.ts'
+import { AUTO, QUICK, SLOTS, problem } from '../core/saves.ts'
 import { DIFFICULTY } from '../core/rules.ts'
 import { num } from './chips.ts'
 import { clock, h } from './dom.ts'
@@ -28,7 +28,7 @@ export function savesPanel(o: SavesArgs): HTMLElement {
   const press = (id: string, k: Kept | undefined) => {
     if (ask?.id === id) return
     o.click()
-    if (o.save) { if (k) { ask = { id, what: 'write' }; draw() } else { ask = null; void o.write(id).then(draw) } } else if (k) { if (o.match) { ask = { id, what: 'load' }; draw() } else o.load(k) }
+    if (o.save) { if (k) { ask = { id, what: 'write' }; draw() } else { ask = null; void o.write(id).then(draw) } } else if (k && !problem(k)) { if (o.match) { ask = { id, what: 'load' }; draw() } else o.load(k) }
   }
   const row = (id: string) => {
     const k = o.all().find((b) => b.id === id), name = k ? `${o.map}  ·  ${DIFFICULTY[k.setup.difficulty]}` : ''
@@ -37,8 +37,9 @@ export function savesPanel(o: SavesArgs): HTMLElement {
       return h('div.slot.asks', null, h('b', null, q), small(yes, () => void act(id, k), ask.what === 'drop' ? '.red' : '.go'), small('Cancel', () => { ask = null; draw() }))
     }
     if (!k) return h('div.slot.empty' + (o.save ? '.free' : ''), { onclick: () => o.save && press(id, k) }, h('div.shot'), h('div.sl', null, h('small', null, slotName(id)), h('span.soft', null, 'Empty')))
-    return h('div.slot', { onclick: () => press(id, k), onpointerenter: () => { over = id }, onpointerleave: () => { if (over === id) over = '' } }, h('button.shot', { title: 'Enlarge the map', onclick: (e: Event) => { e.stopPropagation(); o.click(); o.enlarge(k, `${slotName(id)}, saved ${dateOf(k.at)}`) } }, h('img', { src: o.thumb, alt: '' })),
-      h('div.sl', null, h('small', null, slotName(id)), h('b', null, name), h('span', null, `${playedOf(k)} played  ·  ${holds(k)}`)), h('span.when', null, dateOf(k.at)), h('button.del', { title: 'Delete this save   [Del]', onclick: (e: Event) => { e.stopPropagation(); o.click(); ask = { id, what: 'drop' }; draw() } }, 'Delete'))
+    const no = problem(k), old = no && !o.save
+    return h('div.slot' + (old ? '.old' : ''), { onclick: () => press(id, k), onpointerenter: () => { over = id }, onpointerleave: () => { if (over === id) over = '' } }, h('button.shot', { title: 'Enlarge the map', onclick: (e: Event) => { e.stopPropagation(); o.click(); o.enlarge(k, `${slotName(id)}, saved ${dateOf(k.at)}`) } }, h('img', { src: o.thumb, alt: '' })),
+      h('div.sl', null, h('small', null, slotName(id)), h('b', null, name), no ? h('span.amber', null, no) : h('span', null, `${playedOf(k)} played  ·  ${holds(k)}`)), h('span.when', null, dateOf(k.at)), h('button.del', { title: 'Delete this save   [Del]', onclick: (e: Event) => { e.stopPropagation(); o.click(); ask = { id, what: 'drop' }; draw() } }, 'Delete'))
   }
   const draw = () => {
     const s = o.said(), fresh = s && performance.now() - s.at < 6000

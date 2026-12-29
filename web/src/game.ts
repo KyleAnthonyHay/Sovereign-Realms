@@ -9,10 +9,12 @@ import type { ShipKind } from './core/ships.ts'
 import { Eye, type Angle, type Who } from './input/camera.ts'
 import { HallCam } from './input/hallcam.ts'
 import { Lead, playable } from './input/lead.ts'
+import { Pad, playPad } from './input/pad.ts'
 import { POSTCARD } from './input/postcard.ts'
 import { HIP } from './render/troops.ts'
 import { Marks } from './render/marks.ts'
 import { RULES_AGE, type Kept } from './core/saves.ts'
+import { put, take, type Snap } from './net/snapshot.ts'
 import { Solo, type Link, type Setup } from './net/link.ts'
 import { Orders, sum, type Cmd } from './net/orders.ts'
 import type { View } from './render/view.ts'
@@ -22,11 +24,13 @@ import { SHAPES, type Shape } from './sim/command.ts'
 import { dummiesOf } from './sim/dummies.ts'
 import { LOOKOUT } from './sim/line.ts'
 import { MOUNT } from './sim/mounts.ts'
-import { house, houses } from './render/seen.ts'
+import { house, houses, inView, memory } from './render/seen.ts'
 import { Plans } from './ui/plans.ts'
 import { drawAim } from './ui/aim.ts'
+import { healthBar } from './ui/bars.ts'
+import { FOES, NOT, REACH, reachRing, sightRing } from './ui/rings.ts'
 import { Helm } from './helm.ts'
-import { clock } from './ui/dom.ts'
+import { I, clock } from './ui/dom.ts'
 import { Sides } from './sides.ts'
 import { Signs, type Brush } from './signs.ts'
 import { towerSight } from './ui/towersight.ts'
@@ -99,6 +103,7 @@ export class Game {
   hero = false
   /** the one in the player's hand */
   readonly led = new Lead(this)
+  readonly pad = new Pad()
   get first() { return this.eye.first }
   get cmd() { return this.led.cmd }
   paused = false
@@ -148,9 +153,11 @@ export class Game {
   back: Kept | null = null
   get backAt() { const l = this.link; return this.back ? 1 - l.behind / Math.max(1, this.back.steps) : 1 }
   onBack: (same: boolean) => void = () => {}
+  /** its state was put back as it was; else it is run again from its beginning */
+  private there = false
 
-  constructor(a: Assets, view: View, sound: Sound, set: Settings, over: HTMLCanvasElement, link: Link, setup: Setup, back: Kept | null = null) {
-    this.back = back
+  constructor(a: Assets, view: View, sound: Sound, set: Settings, over: HTMLCanvasElement, link: Link, setup: Setup, back: Kept | null = null, state: Snap | null = null) {
+    this.back = back; this.there = !!state
     this.view = view; this.sound = sound; this.set = set
     this.link = link; this.setup = setup; this.team = ME.team = setup.players.find((p) => p.id === setup.you)?.side ?? 0
     this.world = new World(a.map, { difficulty: setup.difficulty, seed: setup.seed, trees: view.scenery.trees, crowns: view.scenery.crowns, fells: view.scenery.fells, mode: setup.mode, fog: setup.fog, heroes: setup.heroes ?? [setup.players.some((p) => p.side === 0), setup.players.some((p) => p.side === 1)] }); this.orders = new Orders(this.world)
@@ -161,6 +168,7 @@ export class Game {
     this.over2d = over.getContext('2d')!; this.plans = new Plans(this); this.sites = new Sites(this); this.sides = new Sides(this)
     this.eye.roof = (x, y) => { let z = -1; for (const b of this.world.buildings) if (b.kind !== 'mine' && b.known[this.team] && Math.abs(b.cx - x) < 40 && Math.abs(b.cy - y) < 40 && this.world.gapTo(b, x, y) <= 0) z = Math.max(z, b.z + BUILDINGS[b.kind].h * Math.max(0.1, b.built)); return z }
     view.fresh(this.world)
+    if (state) { put(state, this.roots, back!.age !== RULES_AGE); if (back!.age === RULES_AGE && sum(this.world) !== back!.sum) throw new Error('the kept state is not whole'); view.changed(this.world); return }
     const k = this.king
     if (k) this.eye.go(k.x, k.y, true)
     // King David and those he starts with are platoon 1: his guard. (On every side led by players, in every player's
@@ -291,6 +299,8 @@ export class Game {
   }
   /** X: Builders go to what is hurt; anyone else stops */
   mendOr() { const b = this.sel.filter((u) => u.kind === 'builder'); if (!b.length) { this.stop(); return } this.do({ c: 'repair', u: ids(b) }); this.sound.play('order', 0.45) }
+  /** Esc: the chosen Builders' queues go; the job each is on goes on */
+  private unqueue() { const b = this.sel.filter((u) => u.kind === 'builder' && u.queue.length); if (!b.length) return false; this.do({ c: 'unqueue', u: ids(b) }); this.note('The Builders\' queued orders are cleared', I.info); this.sound.play('click', 0.4); return true }
   stop() { if (this.ships.length) { this.do({ c: 'halt', s: ids(this.ships) }); this.sound.play('click', 0.5); return } if (this.sel.length) this.do({ c: 'stop', u: ids(this.sel) }); this.sound.play('click', 0.5) }
   startPlacing(kind: BuildingKind) { if (this.hero) return; this.mode = null; this.placing = this.sites.begin(kind); this.sites.aim(this.placing) }
   /** why it cannot be paid for or built, or null */
@@ -301,7 +311,7 @@ export class Game {
     this.do({ c: 'claim', i, u: ids(this.sel.filter((u) => u.kind === 'builder')), ...(q ? { q: 1 as const } : {}) }); this.sound.play('place', 0.7)
   }
   upgrade(b: Building) { if (this.try(this.world.canUpgrade(b))) { this.do({ c: 'upgrade', b: b.id }); this.sound.play('click', 0.6) } }
-  train(b: Building, k: UnitKind, n = 1) { if (!this.try(this.world.canTrain(b, k))) return; this.do({ c: 'train', b: b.id, k, ...(n > 1 ? { n } : {}) }); this.sound.play('click', 0.6) }
+  train(b: Building, k: UnitKind, n = 1): boolean { if (!this.try(this.world.canTrain(b, k))) return false; this.do({ c: 'train', b: b.id, k, ...(n > 1 ? { n } : {}) }); this.sound.play('click', 0.6); return true }
   auto(b: Building, k: UnitKind) { this.do({ c: 'auto', b: b.id, k }); this.sound.play('click', 0.5) }
   /** T: a finished building a quarter turn, clockwise */
   turn(b: Building) { if (b.team === this.team && this.try(this.world.works.whyNoTurn(b))) { this.do({ c: 'turn', b: b.id }); this.sound.play('place', 0.4) } }
@@ -521,7 +531,9 @@ export class Game {
       // (with nobody chosen a drag of the right button turns the view)
       if (this.drag && !this.sel.length && !this.ships.length && !(this.bld?.team === this.team && (BUILDINGS[this.bld.kind].trains || this.world.canAim(this.bld))) && Math.hypot(e.clientX - this.drag.x, e.clientY - this.drag.y) >= 6) { this.pan = { x: e.clientX, y: e.clientY, turn: true }; this.drag = null }
     })
-    on(document, 'pointerlockchange', () => { if (document.pointerLockElement || !this.hero || this.paused || this.led.freed || !document.hasFocus()) return; if (!this.led.escape()) this.onPause() })
+    // (only for a lock this battle had itself: the last one's may be let go just after another was loaded)
+    let had = false
+    on(document, 'pointerlockchange', () => { const was = had; had = document.pointerLockElement === cv; if (!was || document.pointerLockElement || !this.hero || this.paused || this.led.freed || !document.hasFocus()) return; if (!this.led.escape()) this.onPause() })
     on(document, 'pointerleave', () => { this.mouse.in = false })
     on(window, 'pointerup', (e: PointerEvent) => {
       if (e.button === 0) this.keys.delete('hit')
@@ -618,7 +630,8 @@ export class Game {
   private lay(again: boolean, ctrl: boolean) {
     const p = this.placing!
     this.sites.aim(p)
-    if (!p.on || !this.try(p.why)) return
+    if (!p.on) { if (this.mouse.in) this.try('It cannot go there'); return }
+    if (!this.try(p.why)) return
     if (this.sites.planning(p, ctrl)) { if (this.sites.pin(p) && !again) this.placing = null; return }
     this.do({ c: 'place', k: p.kind, x: p.x, y: p.y, r: p.yaw, u: ids(this.sel.filter((u) => u.kind === 'builder')), ...(again ? { q: 1 as const } : {}) }); this.sound.play('place', 0.8)
     if (!again) { if (!this.sel.length) this.wanted = { kind: p.kind, x: p.x, y: p.y }; this.placing = null }
@@ -629,13 +642,13 @@ export class Game {
     const c = e.code
     if (this.helm.ask.length) { e.preventDefault(); if (!e.repeat && (c === 'Escape' || c === 'Enter' || c === 'NumpadEnter')) this.helm.answer(c !== 'Escape'); return }
     if (['Tab', 'Space', 'F1', 'F6', 'F7', 'F10', 'AltLeft'].includes(c) || ((e.ctrlKey || e.altKey) && /Digit|KeyA/.test(c))) e.preventDefault()
-    if (c === 'Escape') { if (this.closeList()) return; if (this.placing) this.placing = null; else if (this.mode && !this.hero) { this.mode = null; this.draft = [] } else if (this.hero && this.led.escape()) { /* let go */ } else if (this.eye.card) this.eye.show(null); else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (!this.hero && (this.sel.length || this.bld || this.mineAt >= 0 || this.ships.length || this.port || this.foe)) this.chooseBuilding(null); else this.onPause(); return }
+    if (c === 'Escape') { if (this.closeList()) return; if (this.placing) this.placing = null; else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (this.mode && !this.hero) { this.mode = null; this.draft = [] } else if (this.eye.card) this.eye.show(null); else if (!this.mode && this.unqueue()) { /* cleared */ } else if (this.hero && this.led.escape()) this.sound.play('click', 0.4); else this.onPause(); return }
     if (e.repeat) return
     this.keys.add(c); this.downAt.set(c, performance.now())
     if (c === 'F7' && this.sides.may) { this.sides.cycle(); return }
     if (c === 'F10' && this.orders.dev) { this.dev = !this.dev; this.sound.play('click', 0.4); return }
     if (c === 'F8' && this.sides.may) { const us = this.sel.length ? this.sel : this.hero && this.lead ? [this.lead] : []; if (us.length) this.do({ c: 'dev', k: 'unstick', u: ids(us) }); return }
-    if (c === 'Tab') { this.heroMode(!this.hero); return }
+    if (c === 'Tab') { this.inOut(); return }
     if (c === 'Enter' || c === 'NumpadEnter') { if (this.hero && this.mode === 'patrol') this.led.start(); else if (this.mode === 'patrol' && this.patrollers().length) this.startPatrol(); else if (this.mode) this.mode = null; else if (!this.hero && this.sel.length === 1) this.play(this.sel[0]); return }
     if (this.hero) { if (c === 'KeyH') this.onMap(); else if (c === 'Home') this.eye.north(); else this.led.key(e); return }
     const d = /^Digit([1-6])$/.exec(c)
@@ -695,6 +708,8 @@ export class Game {
   /** H: the big map */
   onMap: () => void = () => {}
 
+  /** Tab: into the hero and out; from his eyes, had one gone to them from above, back to that very view (as V does) */
+  inOut() { if (this.hero && this.first && this.led.above) this.led.eyes(false); else this.heroMode(!this.hero) }
   heroMode(on: boolean) { if (on) this.led.take(); else this.led.leave() }
   firstPerson(on: boolean) { this.led.eyes(on) }
 
@@ -706,24 +721,38 @@ export class Game {
     if (this.link.online && w.tick % 100 === 0) this.link.check(w.tick, sum(w))
     if (heard) this.hear()
   }
-  /** this battle, to be kept: null in a room, or once it is over */
+  private get roots() { return { w: this.world, o: this.orders, ais: this.ais, more: memory(this.world) } }
+  /** can it be kept: not in a room, nor once it is over */
+  get keeps() { return this.link instanceof Solo && !this.back && this.world.over < 0 && this.world.tick >= 100 }
+  /** the whole state as it is now */
+  get state(): Snap { return take(this.roots) }
+  /** this battle, to be kept, but for its state: null if it cannot be */
   kept(id: string): Kept | null {
     const w = this.world, l = this.link, e = this.eye
-    if (!(l instanceof Solo) || this.back || w.over >= 0 || w.tick < 100) return null
-    return { id, age: RULES_AGE, at: Date.now(), setup: this.setup, log: l.log, steps: l.n, sum: sum(w), platoons: [], forms: [], fleets: [...this.fleets], eye: [e.focus.x, -e.focus.z, e.dist, e.yaw], shift: this.view.shift, gold: Math.floor(this.realm.gold), food: Math.floor(this.realm.food), troops: this.mine.filter((u) => u.r.pop).length, about: `Temple level ${this.realm.castleLevel}, ${this.mine.filter((u) => u.r.pop).length} troops, ${clock(w.time)}` }
+    if (!this.keeps || !(l instanceof Solo)) return null
+    return { ...(this.cut ? { cut: true } : {}), mine: { ...this.led.kept, sel: ids(this.sel), ships: ids(this.ships), bld: this.bld?.id ?? 0 }, id, age: RULES_AGE, at: Date.now(), setup: this.setup, log: l.log, steps: l.n, sum: sum(w), platoons: [], forms: [], fleets: [...this.fleets], eye: [e.focus.x, -e.focus.z, e.dist, e.yaw], shift: this.view.shift, gold: Math.floor(this.realm.gold), food: Math.floor(this.realm.food), troops: this.mine.filter((u) => u.r.pop).length, about: `Temple level ${this.realm.castleLevel}, ${this.mine.filter((u) => u.r.pop).length} troops, ${clock(w.time)}` }
   }
   /** the kept battle has caught up: what only the screen knows is put back */
+  private cut = false
   private isBack(b: Kept) {
-    const w = this.world, same = sum(w) === b.sum
+    const w = this.world, same = this.there || sum(w) === b.sum, m = b.mine
+    this.cut = !!b.cut || b.age !== RULES_AGE; if (this.cut && this.link instanceof Solo) this.link.log.length = 0
     this.back = null; this.acc = 0; w.events.length = 0; this.view.changed(w)
     for (const [id, n] of b.fleets) this.fleets.set(id, n)
     this.view.shift = b.shift; this.eye.go(b.eye[0], b.eye[1], true, b.eye[2]); this.eye.face(b.eye[3])
-    const held = [...this.orders.hands.keys()]; if (held.length) this.do({ c: 'free', u: held })
+    const held = [...this.orders.hands.keys()].filter((id) => id !== m?.led); if (held.length) this.do({ c: 'free', u: held })
+    // (where he was: the one in his hand, the way he looked past him, whom he had chosen)
+    if (m) {
+      const on = m.sel.map((id) => w.unit(id)).filter((u): u is Unit => !!u && u.team === this.team)
+      this.led.again(m)
+      if (on.length) this.sel = on; else if (!this.hero) { this.ships = m.ships.map((id) => w.ship(id)).filter((s): s is Ship => !!s && s.team === this.team); this.bld = house(w, m.bld) }
+    }
     this.onBack(same)
   }
   private get w() { return this.world }
   frame(dt: number) {
     const w = this.world
+    playPad(this, dt)
     if (!this.paused) {
       const link = this.link, late = link.behind, now = performance.now()
       this.led.before()
@@ -787,10 +816,10 @@ export class Game {
     return { ...at, jump: u.jump, up: (s?.z ?? 1.2) - HIP * (u.r.hero ? 1.12 : 1), arm: lion ? 8.5 + 4 * B.spread(u.on) : 6.5, free: true, nod: lion ? -0.115 * B.pressed(u.on) : 0 }
   }
   private steer(dt: number) {
-    const q = this.keys, m = this.mouse, W = innerWidth, H = innerHeight, v = (this.eye.dist * 0.75 + 10) * dt * (q.has('ShiftLeft') ? 1.8 : 1)
-    let x = +q.has('KeyD') + +q.has('ArrowRight') - +this.held('KeyA') - +q.has('ArrowLeft'), y = +q.has('KeyW') + +q.has('ArrowUp') - +this.held('KeyS') - +q.has('ArrowDown')
+    const q = this.keys, m = this.mouse, W = innerWidth, H = innerHeight, v = (this.eye.dist * 0.75 + 10) * dt * (q.has('ShiftLeft') || this.pad.rt ? 1.8 : 1)
+    let x = +q.has('KeyD') + +q.has('ArrowRight') - +this.held('KeyA') - +q.has('ArrowLeft') + this.pad.lx, y = +q.has('KeyW') + +q.has('ArrowUp') - +this.held('KeyS') - +q.has('ArrowDown') + this.pad.ly
     if (this.set.edge && !this.shut && m.in && document.hasFocus() && !this.pan && !this.box) { if (m.x < 3) x--; if (m.x > W - 4) x++; if (m.y < 3) y++; if (m.y > H - 4) y-- }
-    if (x || y) { const l = Math.hypot(x, y); this.eye.pan((x / l) * v, (y / l) * v) }
+    if (x || y) { const l = Math.max(1, Math.hypot(x, y)); this.eye.pan((x / l) * v, (y / l) * v) }
     if (q.has('KeyQ')) this.eye.turn(-1.4 * dt)      // (the original's: Q turns the view clockwise, E the other way, 80 degrees a second, as in the hero view)
     if (q.has('KeyE')) this.eye.turn(1.4 * dt)
     if (q.has('Equal') || q.has('NumpadAdd')) this.eye.zoom(1 - dt * 1.4)
@@ -894,14 +923,12 @@ export class Game {
     if (this.hover && 'r' in this.hover && !this.sel.includes(this.hover) && !this.hover.dead) M.ring(this.hover.x, this.hover.y, this.hover.z, this.hover.r.r * 1.6, this.hover.team !== this.team ? [1, 0.35, 0.25] : [0.95, 0.92, 0.8], 0.6)
     if (this.hoverPost >= 0 && this.hover && 'level' in this.hover && this.hoverPost < this.hover.guards.length) { const b = this.hover, p = w.guardAt(b, this.hoverPost); M.ring(p.x, p.y, b.z + LOOKOUT, 0.75, b.team !== this.team ? [1, 0.35, 0.25] : [0.95, 0.92, 0.8], 0.6) }
     for (const u of this.sel) { const t = u.order.t === 'attack' ? w.unit(u.order.id) : null; if (t && w.sees(this.team, t)) M.ring(t.x, t.y, t.z, t.r.r * 1.7, [1, 0.3, 0.2], 0.8, 1) }
-    // whom they guard, whom they follow, and the ground they shoot at
-    const wards = new Set<number>(), aims = new Set<string>()
+    // whom they guard, whom they follow (the ground they shoot at: Plans.aims)
+    const wards = new Set<number>()
     for (const u of this.sel) {
       const g = w.command.guarding(u) || w.command.following(u)
       if (g && !wards.has(g)) { wards.add(g); const b = w.building(g), v = w.unit(g); if (b) M.ring(b.cx, b.cy, b.z, Math.max(BUILDINGS[b.kind].w[1], BUILDINGS[b.kind].d[1]) * 1.25, [0.45, 0.7, 1], 0.55, 1, 0.018); else if (v) M.ring(v.x, v.y, v.z, v.r.r * 2.2, [0.45, 0.7, 1], 0.7, 1) }
-      if (u.aimAt) { const k = `${Math.round(u.aimAt.x)},${Math.round(u.aimAt.y)}`; if (!aims.has(k)) { aims.add(k); M.ring(u.aimAt.x, u.aimAt.y, w.map.stand(u.aimAt.x, u.aimAt.y), u.r.siege ? 3.75 : 1.4, [1, 0.55, 0.2], 0.8, 1, 0.12) } }
     }
-    if (!this.hero) for (const b of w.buildings) if (b.aim && b.team === this.team) M.ring(b.aim.x, b.aim.y, w.map.stand(b.aim.x, b.aim.y), b.kind === 'cattower' ? 6 : 2, [1, 0.55, 0.2], b === this.bld ? 0.9 : 0.5, 1, 0.08)
     if (this.marked) { const u = this.marked, p = 0.5 + 0.5 * Math.sin(performance.now() * 0.007); if (u.dead || this.hero) this.marked = null; else { M.ring(u.x, u.y, u.z, 0.7 + 0.14 * p, [1, 0.85, 0.4], 0.95, 0, 0.16); M.ring(u.x, u.y, u.z, 1.1 + 0.2 * p, [1, 0.85, 0.4], 0.7, 0, 0.1) } }
     if (this.foe) M.ring(this.foe.x, this.foe.y, this.foe.z, this.foe.r.r * 1.6, [1, 0.35, 0.25], 0.95)
     if (this.hero) { const k = this.lead, m = k && this.mountNear(k); if (m) M.ring(m.x, m.y, m.z, MOUNT.radius * 2.2, [0.95, 0.8, 0.35], 0.8, 1) }
@@ -939,14 +966,17 @@ export class Game {
     const B: Brush = { g, P, bar, shade }, pl = this.placing
     if (pl?.on) {
       // (a tower's reach goes from its walls, the catapult tower's from its middle)
-      const L = BUILDINGS[pl.kind].levels[0], col = pl.why ? 'rgba(255,77,64,.8)' : 'rgba(240,190,90,.8)'
-      if (L.range) { if (pl.kind === 'cattower') loop(pl.x, pl.y, L.range, col, []); else walls(pl, L.range, col, []); this.signs.reach(B, low, L.range, !pl.why); if (w.fog) this.towerEye(g, P, pl, L.range) }
+      const L = BUILDINGS[pl.kind].levels[0]
+      if (L.range) { this.signs.reach(B, reachRing(g, P, w, pl, L.range, w.map.stand(pl.x, pl.y), pl.why ? NOT : REACH), L.range, !pl.why); if (w.fog) this.towerEye(g, P, pl, L.range) }
       // near its walls the castle's own workers build
       const C = this.realm.castle; if (C && pl.kind !== 'mine') { walls(C, RULES.zone, `rgba(255,216,120,${pl.zone ? 0.9 : 0.6})`); this.signs.zone(B, low) } }
     const b0 = this.bld
-    if (b0 && b0.team === this.team) {
-      const L = w.level(b0); if (L.range && b0.done) { if (b0.kind === 'castle') walls(b0, L.range, 'rgba(240,190,90,.55)'); else loop(b0.cx, b0.cy, L.range, 'rgba(240,190,90,.55)'); if (b0.kind === 'cattower') loop(b0.cx, b0.cy, RULES.catMin, 'rgba(240,120,90,.4)') }
-      if (b0.rally) { const a = P(b0.hx, b0.hy, w.map.stand(b0.hx, b0.hy) + 0.3), ax = a.x, ay = a.y, az = a.z, q = P(b0.rally.x, b0.rally.y, w.map.stand(b0.rally.x, b0.rally.y) + 0.3); if (az < 1 && q.z < 1) { g.strokeStyle = 'rgba(245,200,100,.85)'; g.lineWidth = 2; g.setLineDash([2, 7]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(q.x, q.y); g.stroke(); g.setLineDash([]); g.fillStyle = '#f0b440'; g.fillRect(q.x - 1, q.y - 22, 2, 22); g.beginPath(); g.moveTo(q.x + 1, q.y - 22); g.lineTo(q.x + 14, q.y - 17); g.lineTo(q.x + 1, q.y - 12); g.fill() } }
+    // (a tower's, the Temple's or a Catapult Tower's reach, a foe's in red; round one's own also how far it sees)
+    if (b0) { const R = w.level(b0).range; if (R && !this.hero) { reachRing(g, P, w, b0, R, b0.z, b0.team === this.team ? REACH : FOES); if (b0.team === this.team && w.fog) { const r = w.eyes.wallRays(b0); if (r) sightRing(g, P, w, b0.cx, b0.cy, r) } if (b0.team === this.team && b0.kind === 'cattower') loop(b0.cx, b0.cy, RULES.catMin, 'rgba(240,120,90,.4)') } }
+    if (b0 && b0.team === this.team && BUILDINGS[b0.kind].trains && (b0.rally || b0.kind === 'castle')) {
+      // (the Temple's also when no point was set: to where its recruits gather)
+      const to = b0.rally ?? { x: b0.hx + Math.sin(b0.yaw) * 5, y: b0.hy - Math.cos(b0.yaw) * 5 }, a = P(b0.hx, b0.hy, w.map.stand(b0.hx, b0.hy) + 0.3), ax = a.x, ay = a.y, az = a.z, q = P(to.x, to.y, w.map.stand(to.x, to.y) + 0.3)
+      if (az < 1 && q.z < 1) { g.strokeStyle = 'rgba(245,200,100,.85)'; g.lineWidth = 2; g.setLineDash([2, 7]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(q.x, q.y); g.stroke(); g.setLineDash([]); g.fillStyle = '#f0b440'; if (!b0.rally) g.fillRect(q.x - 4, q.y - 4, 8, 8); else { g.fillRect(q.x - 1, q.y - 22, 2, 22); g.beginPath(); g.moveTo(q.x + 1, q.y - 22); g.lineTo(q.x + 14, q.y - 17); g.lineTo(q.x + 1, q.y - 12); g.fill() } }
     }
     // (the one under the pointer a pale line round it, the chosen green, a foe's red)
     const over = this.hover && 'level' in this.hover && this.hover !== b0 && !this.hero && !pl ? this.hover : null
@@ -958,14 +988,17 @@ export class Game {
     for (const u of w.units) if (u.kind === 'king' && !u.dead && big > 70 && !(u.team === this.team && this.plans.tagged(u)) && (u.team === this.team || w.sees(this.team, u))) { const p = P(u.x, u.y, u.z + u.jump + (u.on ? 4.3 : 3)); if (p.z < 1) { g.fillStyle = u.team !== this.team ? '#e4553c' : '#f0b440'; g.beginPath(); g.moveTo(p.x - 8, p.y - 4); g.lineTo(p.x - 8, p.y - 12); g.lineTo(p.x - 4, p.y - 8); g.lineTo(p.x, p.y - 14); g.lineTo(p.x + 4, p.y - 8); g.lineTo(p.x + 8, p.y - 12); g.lineTo(p.x + 8, p.y - 4); g.fill(); g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.stroke() } }
     g.textAlign = 'center'; g.font = '700 12px Roboto'
     for (const b of houses(w)) {
-      const f = b.hp / w.maxHp(b), show = b === b0 || b === this.hover || w.time - b.hurtAt < 3 || !b.done || (b.team === this.team && (b.mending || b.up > 0 || b.queue.length > 0))
-      if (!show || (b.team !== this.team && !w.sight[this.team][w.seeCell(b.cx, b.cy)] && b !== b0)) continue
+      // (a foe's as it is remembered has nothing at work and was struck at no time)
+      if (!inView(w, b)) continue
+      const own = b.team === this.team, f = b.hp / w.maxHp(b), hurt = b.done && f < 0.9999 && (w.time - b.hurtAt < 3 || b === b0 || b === this.hover), most = b.corners.length ? w.cornerMax(b) : 0, lately = w.time - b.hurtAt < 3, corner = b.done && b.corners.some((c) => c.down || c.paid || (lately && c.hp < most)), rows = b.done ? +(b.queue.length > 0) + +(own && b.up > 0) : 0
+      if (!hurt && !corner && !rows && b.done && !(own && b.mending)) continue
       const p = P(b.cx, b.cy, b.z + BUILDINGS[b.kind].h + (b.done ? 1.2 : -BUILDINGS[b.kind].h * (1 - b.built) * 0.7 + 2)); if (p.z > 1) continue
-      let y = p.y
-      if (b.done || w.time - b.hurtAt < 6) { bar(p.x, y, 66, f, b.team !== this.team ? '#e4553c' : f > 0.5 ? '#7fd04e' : '#e9bb3d', 5); y -= 10 }
-      if (b.done && b.corners.length && (b === b0 || b === this.hover || w.time - b.hurtAt < 6)) b.corners.forEach((c, i) => { const q = w.cornerAt(b, i), a = P(q.x, q.y, b.z + 9.4); if (a.z < 1) bar(a.x, a.y, 26, c.down ? 0 : c.hp / w.cornerMax(b), c.paid ? '#6fb2ea' : b.team !== this.team ? '#e4553c' : '#7fd04e', 3) })
-      if (b === this.hover && this.hoverPost >= 0 && this.hoverPost < b.guards.length) { const q = w.guardAt(b, this.hoverPost), a = P(q.x, q.y, b.z + LOOKOUT + 2.3); if (a.z < 1) bar(a.x, a.y, 26, b.guards[this.hoverPost].hp / GUARD.hp, b.team !== this.team ? '#e4553c' : '#7fd04e', 3) }
-      this.signs.over(B, b, p.x, y)
+      const x = p.x, y = p.y
+      this.signs.over(B, b, x, y)
+      if (hurt && !(own && b.mending)) healthBar(g, x, y - (rows ? rows * 26 - 4 : 0), 110, 8, f, !own)
+      // the Temple's corners: with its own bar, or where one was struck, is down or is being mended
+      if (b.done) b.corners.forEach((c, i) => { if (!(hurt || c.down || c.paid || (lately && c.hp < most))) return; const q = w.cornerAt(b, i), a = P(q.x, q.y, b.z + 9.4); if (a.z < 1) healthBar(g, a.x, a.y + 5, 44, 5, c.down ? 0 : c.hp / most, !own) })
+      if (b === this.hover && this.hoverPost >= 0 && this.hoverPost < b.guards.length) { const q = w.guardAt(b, this.hoverPost), a = P(q.x, q.y, b.z + LOOKOUT + 2.3); if (a.z < 1) healthBar(g, a.x, a.y, 44, 5, b.guards[this.hoverPost].hp / GUARD.hp, !own) }
     }
     if (big < 330) this.signs.paint(B)
     if (this.marked && !this.marked.dead) this.signs.mark(B, this.marked)
@@ -975,9 +1008,9 @@ export class Game {
       if (s.dead || (!own && !w.spots1(this.team, s.x, s.y))) continue
       const p = P(s.px + (s.x - s.px) * k, s.py + (s.y - s.py) * k, s.plan.railZ + 4.2), px = p.x, py = p.y, f = s.hp / s.plan.hp
       if (p.z < 1 && px > -80 && px < W + 80) {
-        if (f < 1 || on || w.time - s.hurtAt < 6) bar(px, py - 24, 88, f, !own ? '#e4553c' : f > 0.55 ? '#7fd04e' : f > 0.28 ? '#e9bb3d' : '#e77a35', 6)
+        if (f < 1 || on || w.time - s.hurtAt < 3) healthBar(g, px, py - 26, 110, 8, f, !own)
         if (own && big < 330) { const men = w.fleet.aboard(s).filter((u) => u.team === s.team), h = s.kind === 'scout' ? 0 : men.filter((u) => u.r.hero).length; if (men.length || on || s.seats.some((id) => id)) { g.font = '700 14px Roboto'; shade(g, `${men.length - h} / ${s.plan.cap}${h ? `  +  ${h}` : ''}`, px, py, '#ffd97c') } }
-        if (own && s.mend > 0) { g.font = '700 12px Roboto'; shade(g, w.time - s.hurtAt < 6 ? 'Under fire: waits' : 'Repairing...', px, py - 30, '#f0c060') }
+        if (own && s.mend > 0) { g.font = '700 12px Roboto'; shade(g, w.time - s.hurtAt < 6 ? 'Under fire: waits' : 'Repairing...', px, py - 38, '#f0c060') }
       }
       if (!on || !own) continue
       const pts: { x: number; y: number }[] = s.patrol ? [...s.patrol, ...(s.patrol.length > 2 ? [s.patrol[0]] : [])] : s.sailing || s.dock ? [s, ...s.path, ...s.queue] : []
@@ -989,7 +1022,11 @@ export class Game {
     }
     this.helm.paint(g, P, shade, bar)
     // what the harvest brought
-    for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i]; q.t += dt / 1.5; if (q.t >= 1) { this.pops.splice(i, 1); continue } if (big > 170) continue; const p = P(q.x, q.y, q.z + q.t * 3); if (p.z < 1) { g.globalAlpha = 1 - q.t * q.t; g.font = '700 15px Roboto'; shade(g, q.text, p.x, p.y, q.gold ? '#ffd15c' : '#f3e39a'); g.globalAlpha = 1 } }
+    for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i]; q.t += dt / 1.5; const t = q.t; if (t >= 1) { this.pops.splice(i, 1); continue }
+      // (24 and its coin or ear beside it: it pops in, rises 1.3 m fast and then slowly, and fades over the last third)
+      const p = P(q.x, q.y, q.z + 1.3 * (1 - (1 - t) ** 2)); if (p.z > 1) continue
+      const s = Math.round(24 * (t < 0.12 ? 1 + 0.4 * (1 - t / 0.12) : 1)); g.globalAlpha = t > 0.66 ? 1 - (t - 0.66) / 0.34 : 1; g.font = `700 ${s}px Roboto`; g.textAlign = 'left'
+      const wd = g.measureText(q.text).width, X = p.x - (wd + 5 + s) / 2; shade(g, q.text, X, p.y + s * 0.25, q.gold ? '#ffdb73' : '#edcc5c'); this.plans.icon(q.gold ? I.coin : I.food, X + wd + 5, p.y - s * 0.6, s); g.globalAlpha = 1; g.textAlign = 'center' }
     if (this.box && Math.hypot(this.mouse.x - this.box.x, this.mouse.y - this.box.y) >= 8) { const x = Math.min(this.box.x, this.mouse.x), y = Math.min(this.box.y, this.mouse.y), a = Math.abs(this.box.x - this.mouse.x), b = Math.abs(this.box.y - this.mouse.y); g.fillStyle = 'rgba(140,235,120,.1)'; g.fillRect(x, y, a, b); g.strokeStyle = 'rgba(160,240,140,.9)'; g.lineWidth = 1.5; g.strokeRect(x + 0.5, y + 0.5, a, b) }
     if (this.drag && this.sel.length && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 26) { const p = P(this.drag.gx, this.drag.gy, w.map.stand(this.drag.gx, this.drag.gy)); g.strokeStyle = 'rgba(170,240,150,.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(this.mouse.x, this.mouse.y); g.stroke() }
   }

@@ -90,6 +90,8 @@ export class Sight {
   }
   /** how far a man sees all round him, for the line drawn about him (the first ray again at the end) */
   rays(u: Unit): Float32Array { return this.unit(u).r }
+  /** the same for a house, from its walls; a tower's only once it stands */
+  wallRays(b: Building): Float32Array | null { return this.house(b)?.r ?? null }
   private spot(l: Look, ex: number, ey: number, x: number, y: number) {
     const dx = x - ex, dy = y - ey, d = hyp(dx, dy), a = ((atan2(dy, dx) / (Math.PI * 2)) * DIRS + DIRS) % DIRS, s = Math.floor(a) % DIRS
     return d <= (l.r[s] + (l.r[s + 1] - l.r[s]) * (a - Math.floor(a))) * NOTICE

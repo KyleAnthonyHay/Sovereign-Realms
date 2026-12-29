@@ -21,7 +21,8 @@ import { Pads } from './pads.ts'
 import { Temples } from './temple.ts'
 import { testWorld } from './testworld.ts'
 import { Works, quarter } from './works.ts'
-import { BUILDINGS, GUARD, RULES, SINGLE, TROOPS, farmLimit, type BuildingKind, type Difficulty, type Level, type Mode, type Stance, type Troop, type UnitKind } from '../core/rules.ts'
+import { BUILDINGS, GUARD, RULES, TROOPS, type BuildingKind, type Difficulty, type Level, type Mode, type Stance, type Troop, type UnitKind } from '../core/rules.ts'
+import { refusal } from '../core/limits.ts'
 
 export const DT = 0.05
 export type Order =
@@ -177,7 +178,8 @@ export class World {
   private hash = new Map<number, Unit[]>()
   private hashUsed: Unit[][] = []
   private lastAlert = [-99, -99]
-  private rnd: () => number
+  /** the dice: one number, so that a battle can be kept as it is (src/net/snapshot.ts) */
+  private dice = 7
   readonly region: number
 
   constructor(map: GameMap, opt: { difficulty?: Difficulty; seed?: number; trees?: Float32Array; crowns?: Float32Array; fells?: Float32Array; mode?: Mode; fog?: boolean; heroes?: [boolean, boolean] } = {}) {
@@ -186,8 +188,7 @@ export class World {
     this.difficulty = opt.difficulty ?? 1; this.mode = opt.mode ?? 'normal'; this.fog = opt.fog ?? true; this.heroes = opt.heroes ? [opt.heroes[0], opt.heroes[1]] : [true, true]
     this.hosted = this.mode === 'max' && this.heroes[0] && this.heroes[1]
     if (this.mode === 'max') this.heroes = [true, true]
-    let s = (opt.seed ?? 7) >>> 0
-    this.rnd = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+    this.dice = (opt.seed ?? 7) >>> 0
     this.seeN = Math.round((map.half * 2) / SEE)
     const N = this.seeN * this.seeN
     this.sight = [new Uint8Array(N), new Uint8Array(N)]; this.explored = [new Uint8Array(N), new Uint8Array(N)]
@@ -224,6 +225,7 @@ export class World {
     this.look()
   }
 
+  private rnd() { let t = (this.dice = (this.dice + 0x6d2b79f5) >>> 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
   random() { return this.rnd() }
   unit(id: number): Unit | null { const u = this.byId.get(id); return u && 'r' in u && !u.dead ? (u as Unit) : null }
   building(id: number): Building | null { const b = this.byId.get(id); return b && 'level' in b && !(b as Building).dead ? (b as Building) : null }
@@ -336,10 +338,8 @@ export class World {
   }
   /** why a realm may not build one at all, or null (UVLConstruction::BuildRefusal) */
   refusal(kind: BuildingKind, team: number): string | null {
-    const r = BUILDINGS[kind], lvl = this.realms[team].castleLevel, max = kind === 'farm' ? farmLimit(lvl) : kind === 'tower' ? RULES.maxTowers[lvl - 1] : kind === 'cattower' ? RULES.maxCatTowers : SINGLE.includes(kind) ? 1 : 1e9
     let n = 0; for (const b of this.buildings) if (b.team === team && b.kind === kind && this.counts(b)) n++
-    if (n >= max) return kind === 'stable' ? 'Only one Horse Stable per kingdom' : SINGLE.includes(kind) ? `Only one ${r.name} per kingdom: raise it a level to hold more` : kind === 'cattower' ? `Catapult Tower limit ${max} reached` : `${r.name} limit ${max} reached: raise the Temple for another`
-    return r.needsCastle && lvl < r.needsCastle ? kind === 'cattower' ? `The Catapult Tower needs a Temple of level ${r.needsCastle}, where catapults are made` : `The ${r.name} needs a Temple of level ${r.needsCastle}` : null
+    return refusal(kind, this.realms[team].castleLevel, n)
   }
   /** why it may not stand there, or null; the spot on the half metre, a quarter turn. `self`: the building that is being turned;
    *  `bare`: only the ground is asked, not what the realm may have; `plates`: filled with the ground under it, a metre each, two more about it */

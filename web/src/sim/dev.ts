@@ -1,4 +1,5 @@
 // The original's DEV tools (F10), as orders like any other, so that a kept battle that used them runs the same again.
+import { hyp } from '../core/det.ts'
 import { BUILDINGS } from '../core/rules.ts'
 import type { Unit, World } from './world.ts'
 
@@ -28,9 +29,14 @@ export function dev(w: World, team: number, k: DevTool, us: Unit[], both = false
     m.x = m.px = u.x; m.y = m.py = u.y; m.z = m.pz = u.z
     w.mounts.board(u, m)
   } else for (const u of us) if (!u.rider && !u.on) {
-    // (put on the nearest open ground that is not where it stands)
-    const n = w.nav, at = n.cell(u.x, u.y)
-    for (let r = 1; r < 12; r++) { let k1 = -1; for (let d = 0; d < 8 && k1 < 0; d++) { const q = n.near(u.x + [1, 0, -1, 0, 1, -1, -1, 1][d] * r * 1.5, u.y + [0, 1, 0, -1, 1, 1, -1, -1][d] * r * 1.5, w.region, 1); if (q >= 0 && q !== at) k1 = q } if (k1 >= 0) { u.x = u.px = n.cx(k1); u.y = u.py = n.cy(k1); u.z = u.pz = w.map.stand(u.x, u.y); u.stuck = 0; w.stop([u]); break } }
+    // (back along its own trail, to the latest good point a metre and a half away; it goes on with what it was at)
+    const n = w.nav, at = n.cell(u.x, u.y), T = u.trail, free = (x: number, y: number) => { const c = n.cell(x, y); return n.free(c) && n.region[c] === w.region && hyp(x - u.x, y - u.y) >= 1.5 }
+    const set = (x: number, y: number) => { u.x = u.px = u.heldX = x; u.y = u.py = u.heldY = y; u.z = u.pz = w.map.stand(x, y); u.vx = u.vy = 0; u.stuck = 0; u.wayAt = -99; u.heldAt = w.time; if ('way' in u.order) u.order.way = undefined }
+    let i = T.length - 2; while (i >= 0 && !free(T[i], T[i + 1])) i -= 2
+    if (i >= 0) { set(T[i], T[i + 1]); T.length = i + 2; continue }
+    if (free(u.safeX, u.safeY)) { set(u.safeX, u.safeY); continue }
+    // (nothing of it will do: the nearest open ground that is not where it stands)
+    for (let r = 1; r < 12; r++) { let k1 = -1; for (let d = 0; d < 8 && k1 < 0; d++) { const q = n.near(u.x + [1, 0, -1, 0, 1, -1, -1, 1][d] * r * 1.5, u.y + [0, 1, 0, -1, 1, 1, -1, -1][d] * r * 1.5, w.region, 1); if (q >= 0 && q !== at) k1 = q } if (k1 >= 0) { set(n.cx(k1), n.cy(k1)); break } }
   }
 }
 function finish(w: World, team: number) {

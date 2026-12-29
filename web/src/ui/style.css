@@ -84,6 +84,7 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .hint > b { display: flex; align-items: center; gap: 6px; color: var(--gold) }
 
 /* one played by hand */
+.hero .map { width: 178px; height: 178px }
 .hero .sel, .hero .tab, .hero .build, .hero .hint { display: none }
 .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--green); flex: none } .dot.red { background: var(--red) }
 .hleft { position: absolute; left: 12px; top: 10px; display: grid; gap: 6px; justify-items: start } .hleft > * { pointer-events: auto }
@@ -106,6 +107,8 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .veil { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(8, 10, 9, .35), rgba(8, 10, 9, .78)) }
 .veil.clear { background: linear-gradient(90deg, rgba(8, 10, 9, .82), rgba(8, 10, 9, .42) 34%, transparent 58%); place-items: center start; padding-left: clamp(28px, 6vw, 110px) }
 .sheet { padding: 24px 28px; width: min(560px, 92vw); max-height: 88vh; overflow: auto } .sheet h2 { font-size: 24px; color: var(--gold); margin-bottom: 14px }
+.cell > .glow { position: absolute; inset: 0; opacity: 0; pointer-events: none; border-radius: inherit }
+.fin { text-align: center } .fin h2 { font-size: 50px; font-weight: 900; letter-spacing: 9px; text-indent: 9px; line-height: 1.1; margin: 4px 0 8px }
 .title img.t { display: block; image-rendering: pixelated; width: min(508px, 78vw); margin-bottom: 8px } .title p { color: var(--text); font-size: 16px; margin-bottom: 26px; max-width: 34em; text-shadow: 0 1px 4px #000 }
 .menu { display: grid; gap: 9px; width: 300px } .big { background: var(--ink); border: 1px solid var(--edge); border-radius: 7px; padding: 12px 18px; font-size: 17px; font-weight: 700 } .big:hover { background: var(--ink2); border-color: var(--gold); color: var(--gold) } .big.go { background: linear-gradient(#d29a35, #a87522); color: #1a1408; border-color: #f0c062 } .big.go:hover { background: linear-gradient(#e6ad43, #b98229); color: #1a1408 } .big:disabled { opacity: .5; cursor: default }
 .mapcard { display: grid; grid-template-columns: 190px 1fr; gap: 18px; margin-bottom: 18px } .mapcard img { width: 190px; height: 190px; object-fit: cover; border-radius: 6px; border: 1px solid var(--edge) } .mapcard h3 { font-size: 19px; margin-bottom: 6px } .mapcard p { color: var(--soft); font-size: 13.5px }
@@ -182,4 +185,5 @@ input.field { width: 100%; font: 700 17px Roboto; color: var(--text); background
 .harb { min-width: 226px } .harb .mend { min-width: 0; gap: 8px; justify-content: flex-start; min-height: 22px; margin-top: 3px } .harb .nm { width: 74px; white-space: nowrap; font-weight: 700 } .sel .harb .bar { width: 62px; flex: none } .harb .at { min-width: 44px; font-variant-numeric: tabular-nums } .harb .mend > :last-child { margin-left: auto } .harb .soft, .sel .soft { color: var(--soft) } .harb .mend button.no { opacity: .55 }
 .pb { display: grid; grid-template-columns: 1fr 1fr; gap: 5px } .pb .cell { width: 142px; grid-template-columns: auto 1fr; justify-items: start; gap: 0 7px; text-align: left; padding: 4px 6px } .pb .cell > i { grid-row: 1 / 3 } .pb .cell b { width: 100%; display: flex; justify-content: space-between } .pb .cell small { font-weight: 400; color: var(--soft) }
 .amber, .sel .sub.amber, .hcap small.amber { color: #f0a03c }
+.slot.old { cursor: default; opacity: .75 } .slot.old:hover { border-color: var(--edge2); background: rgba(48, 49, 39, .4) } .slot.old b { color: var(--soft) } .slot.old .shot img { filter: grayscale(.7) } .sl span.amber { color: #f0a03c }
 .sel { width: max-content }

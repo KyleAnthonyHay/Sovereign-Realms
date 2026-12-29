@@ -7,12 +7,13 @@ import { Game, type Settings } from './game.ts'
 import { ANGLES, Eye, type Angle } from './input/camera.ts'
 import { Room, Solo, lastSeat, seat, serverUrl, type Lobby, type Setup } from './net/link.ts'
 import { ME } from './core/me.ts'
-import { AUTO, QUICK, drop, keep, kept as keptBattles, type Kept } from './core/saves.ts'
+import { AUTO, QUICK, RULES_AGE, drop, keep, kept as keptBattles, problem, type Kept } from './core/saves.ts'
+import { unpack, type Snap } from './net/snapshot.ts'
 import { G } from './render/shade.ts'
 import { RUNGS, Smart } from './render/smart.ts'
 import { View, type Quality } from './render/view.ts'
 import { World } from './sim/world.ts'
-import { asset, clock, h } from './ui/dom.ts'
+import { I, asset, clock, h, icon } from './ui/dom.ts'
 import { Hud } from './ui/hud.ts'
 import { Loading } from './ui/loading.ts'
 import { mapView } from './ui/mapview.ts'
@@ -91,7 +92,7 @@ async function begin() {
   const seg = <T,>(all: readonly (readonly [T, string])[], now: T, on: (v: T) => void, off = false) => { const e = h('div.seg'); const draw = (v: T) => e.replaceChildren(...all.map(([k, t]) => h('button' + (k === v ? '.on' : ''), { disabled: off, onclick: () => { draw(k); on(k); sound.play('click', 0.5) } }, t))); draw(now); return e }
   const veil = (kids: (Node | null)[], clear = false) => h('div.veil' + (clear ? '.clear' : ''), null, ...kids)
   const click = () => sound.play('click', 0.6)
-  const NOTE = 'A mountain island cut by one river. Two Temples stand on high terraces at its ends, and five free gold mines lie between them.'
+  const NOTE = 'Where the LORD broke through: twin peaks over the sea, a long bridge across the gorge, the falls, five mines, a pier in the south.'
   const enlarge = (extra: string[] = []) => ui.append(mapView({ name: a.map.meta.name, thumb: a.thumb, half: a.map.half }, NOTE, extra, click))
   const card = () => h('div.mapcard', null, h('button', { title: 'Enlarge the map', onclick: () => { click(); enlarge() } }, h('img', { src: a.thumb, alt: '' })), h('div', null, h('h3', null, a.map.meta.name), h('p', null, NOTE)))
   /** a question before something is lost: Enter says yes, Esc no */
@@ -100,7 +101,7 @@ async function begin() {
   const title = () => {
     if (!room) sound.music.net(null)
     if (location.hash) history.replaceState(null, '', location.pathname + location.search)
-    const last = battles[0], go = big('New game', solo, last ? '' : '.go'); go.dataset.enter = '1'
+    const last = battles.find((k) => !problem(k)), go = big('New game', solo, last ? '' : '.go'); go.dataset.enter = '1'
     open(veil([h('div.title', null, h('img.t', { src: asset('title.webp'), alt: 'Sovereign Realms' }), h('p.tag', null, 'RAISE A KINGDOM   ·   HOLD THE LINE'), h('div.menu.main', null,
       last ? h('div.cont', null, big('Continue', () => resume(last), '.go'), h('div', null, h('b', null, `${a.map.meta.name}, ${playedOf(last)} played`), h('small', null, dateOf(last.at)))) : null,
       go, big('Multiplayer', () => many()), big('Load game', () => saves(false, title)), big('How to play', () => keys(title)), big('Settings', () => options(title))))], true))
@@ -111,15 +112,21 @@ async function begin() {
   /** the last word of saving and loading, under the list of saves for six seconds */
   let said: { text: string; bad: boolean; at: number } | null = null
   const tell = (text: string, bad = false, quiet = false) => { said = { text, bad, at: performance.now() }; if (!quiet) game?.note(text, bad ? 31 : 27, bad) }
-  const put = async (id: string) => { const k = game?.kept(id); if (!k) return false; try { await keep(k); await look(); return true } catch { return false } }
+  const put = async (id: string, now = false) => { const g = game, k = g?.kept(id); if (!g || !k) return false; let state: Snap | null = null; try { state = g.state } catch (e) { console.warn('kept by its orders only:', e); if (k.cut) return false } try { await keep(k, state, now); await look(); return true } catch { return false } }
   const write = async (id: string) => { const over = (game?.world.over ?? -1) >= 0, ok = await put(id); tell(ok ? `Game saved: ${slotName(id)}` : over ? 'The match is over: there is nothing to save' : 'The game cannot be saved now', !ok); return ok }
   /** SAVE GAME or LOAD GAME, from the title or the pause menu */
   const saves = (save: boolean, back: () => void) => open(veil([savesPanel({ save, map: a.map.meta.name, thumb: a.thumb, match: !!game, all: () => battles, said: () => said, write, load: (k) => void resume(k), drop: (id) => drop(id).then(look), enlarge: (k, t) => enlarge([t, `${DIFFICULTY[k.setup.difficulty]}  ·  ${playedOf(k)} played` + (k.gold === undefined ? '' : `  ·  ${k.gold} gold  ·  ${k.food} food  ·  ${k.troops} troops`)]), back, click })]), back)
   const resume = async (b: Kept) => {
+    const no = problem(b); if (no) { tell(no, true); sound.play('error', 0.5); redo?.(); return }
     if (!hasty) { run.show(); await breath() }
-    start(b.setup, null, b)
+    // (its state as it was; should that not be readable, the battle is run again from its beginning)
+    let state: Snap | null = null
+    if (b.snap) try { state = await unpack(b.snap as Uint8Array<ArrayBuffer>) } catch (e) { console.warn(e) }
+    const lost = () => { run.hide(); if (game) quit(); title(); open(veil([h('div.sheet.panel', null, h('h2', null, 'It cannot be loaded'), h('p', null, 'The file cannot be read. The save stays in the list until you delete it.'), h('div.foot', null, big('Back', title, '.go')))])) }
+    if (state) try { start(b.setup, null, b, state) } catch (e) { console.warn('its state cannot be put back:', e); state = null }
+    if (!state) { if (b.cut || b.age !== RULES_AGE || !Array.isArray(b.log)) { lost(); return } start(b.setup, null, b) }
     const g = game!, tick = setInterval(() => { run.done(g.backAt); if (g !== game || !g.back) clearInterval(tick) }, 60)
-    g.onBack = (same) => { if (!same) { run.hide(); quit(); void drop(b.id).then(look).then(() => { title(); open(veil([h('div.sheet.panel', null, h('h2', null, 'This battle is lost'), h('p', null, 'It was kept by an older version of the game and does not run the same any more.'), h('div.foot', null, big('Back', title, '.go')))])) }) } else void hold(g).then(() => tell(`Game loaded: ${slotName(b.id)}`)) }
+    g.onBack = (same) => { if (!same) lost(); else void hold(g).then(() => tell(`Game loaded: ${slotName(b.id)}`)) }
   }
   // (the original's DEV MODE switch and its fog of war, both remembered)
   const pick = { dev: false, fog: true }
@@ -258,17 +265,16 @@ async function begin() {
       quits = leave1
     } else {
       const out = () => { if (over) void leave(); else sure('Quit to the main menu?', ['What is not saved will be lost.'], 'Quit', () => void leave(), back) }
-      open(veil([h('div.sheet.panel.pm', null, h('h2', null, 'Paused'), h('div.menu', null, big('Resume', goOn, '.go'), off('Save game', () => saves(true, back), over || !g.kept(AUTO)), big('Load game', () => saves(false, back)), big('Restart', () => sure('Restart the match?', ['The battle starts over.'], 'Restart', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, back)), big('New game', () => solo2(back)), ctl, settings, big('Quit to main menu', out)),
+      open(veil([h('div.sheet.panel.pm', null, h('h2', null, 'Paused'), h('div.menu', null, big('Resume', goOn, '.go'), off('Save game', () => saves(true, back), !g.keeps), big('Load game', () => saves(false, back)), big('Restart', () => sure('Restart the match?', ['The battle starts over.'], 'Restart', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, back)), big('New game', () => solo2(back)), ctl, settings, big('Quit to main menu', out)),
         letters, h('p.pfoot', null, `${map}  ·  ${DIFFICULTY[g.setup.difficulty]}  ·  ${clock(g.world.time)}`), h('p.pfoot.hint2', null, h('kbd', null, 'Enter'), 'Resume', h('kbd', null, 'F5'), 'Save', h('kbd', null, 'F9'), 'Load'))]), goOn)
       quits = out
     }
     redo = back
   }
   const ended = (won: boolean) => {
-    if (!room) void drop(AUTO).then(look)
     game!.paused = false
     const g = game!, me = g.sides.home, R = g.world.realms[me], E = g.world.realms[1 - me], row = (t: string, a: number, b: number) => h('tr', null, h('td', null, t), h('td', null, String(a)), h('td', null, String(b)))
-    open(veil([h('div.sheet.panel', null, h('h2', { style: won ? '' : 'color:var(--red)' }, won ? 'Victory' : 'Defeat'), h('p', { style: 'margin-bottom:14px' }, `${g.world.buildings.some((b) => b.kind === 'castle' && b.team !== g.world.over && b.hp > 0) ? (won ? 'The enemy gave up' : 'You gave up') : won ? 'The enemy\'s Temple has fallen' : 'Your Temple has fallen'}.`),
+    open(veil([h('div.sheet.panel.fin', null, icon(won ? I.crown : I.skull, 48), h('h2', { style: won ? '' : 'color:var(--red)' }, won ? 'VICTORY' : 'DEFEAT'), h('p', { style: 'margin-bottom:14px' }, `${g.world.buildings.some((b) => b.kind === 'castle' && b.team !== g.world.over && b.hp > 0) ? (won ? (g.link.online ? 'The other player left the match' : 'The enemy gave up') : 'You gave up') : won ? 'The enemy\'s Temple has fallen' : 'Your Temple has fallen'}.`),
       h('table.stats', { style: 'margin-bottom:12px' }, ...[['Time', clock(g.world.time)], ['Map', a.map.meta.name], g.link.online ? ['Match', 'Multiplayer'] : ['Difficulty', DIFFICULTY[g.setup.difficulty]]].map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, v)))),
       h('table.stats', null, h('tr', null, h('th', null, ''), h('th', null, 'You'), h('th', null, 'Enemy')), row('Troops recruited', R.trained, E.trained), row('Troops lost', R.lost, E.lost), row('Enemies slain', R.killed, E.killed), row('Buildings lost', R.lostBuildings, E.lostBuildings), row('Enemy buildings razed', R.razed, E.razed), row('Gold mined', Math.round(R.mined), Math.round(E.mined))),
       h('div.foot', null, room ? null : big('Play again', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go'), big('Main menu', () => { room?.leave(); room = null; void leave() }), big('Keep watching', () => open(null))))]), () => open(null))
@@ -279,13 +285,13 @@ async function begin() {
   /** the picture gets to the screen before the work begins */
   const breath = () => new Promise((r) => setTimeout(r, 60))
   /** all is ready: a battle alone stands still until Enter is pressed (nothing of this goes into its log) */
-  const hold = async (g: Game) => { if (!run.up) return; g.paused = true; await breath(); await run.ready(true); if (game === g) g.paused = false }
+  const hold = async (g: Game) => { if (!run.up) return; g.paused = true; await breath(); await run.ready(true); if (game === g) { g.paused = false; if (g.hero) g.led.lock() } }
   const launch = async (s: Setup, r: Room | null) => { if (hasty) { start(s, r); return } run.show(); await breath(); start(s, r); if (r) { await breath(); await run.ready(false) } else await hold(game!) }
   const leave = async () => { if (!hasty) { run.show(); await breath() } quit(); title(); await run.ready(false) }
-  const start = (s: Setup, r: Room | null, b: Kept | null = null) => {
+  const start = (s: Setup, r: Room | null, b: Kept | null = null, state: Snap | null = null) => {
     if (game) quit()
     open(null); G.uSightOn.value = 1
-    const g = new Game(a, view, sound, set, over, r ?? new Solo(b ? { log: b.log, steps: b.steps } : undefined), s, b)
+    const g = new Game(a, view, sound, set, over, r ?? new Solo(b ? { log: b.log, steps: b.steps } : undefined, !!state), s, b, state)
     game = g; hud = new Hud(g, a.thumb, { help: () => { if (!r) g.paused = true; keys(goOn) }, pause: () => pause() })
     ui.append(hud.root); g.listen(cv); g.onPause = () => pause(); g.onOver = ended; hud.net = r
     if (!b) g.note(g.team ? 'You hold the south Temple' : 'You hold the north Temple', 27)
@@ -305,7 +311,7 @@ async function begin() {
   // (a battle alone is kept by itself: every three minutes of play, as the original, and when the page is left)
   let played = 0
   setInterval(() => { if (!game || room || game.paused || game.back) return; if ((played += 1) >= 180) { played = 0; void put(AUTO).then((ok) => { if (ok) tell('Autosaved') }) } }, 1000)
-  addEventListener('pagehide', () => { void put(AUTO) })
+  addEventListener('pagehide', () => { void put(AUTO, true) })
   document.addEventListener('visibilitychange', () => { if (document.hidden) void put(AUTO); if (document.hidden && game && !room && !game.paused && game.world.over < 0) pause() })
 
   Object.assign(window, { SR: { G, view, gl, models: a.models, sound, set, start, world: still, eye: idle, get game() { return game } } })
