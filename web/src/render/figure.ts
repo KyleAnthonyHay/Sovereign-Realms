@@ -71,7 +71,7 @@ export interface Fig {
    *  ripples; how far back the legs reach; the way he faced; the hair: two angles and their rates a lock, and the way the head faced */
   shot: number; shotDraw: number; arrow: boolean; cape: Float32Array;
   /** the shot as shown: how far the bow is up and the hand on the arrow (0..1), degrees it is raised; a blow with the bow: seconds into it (-1: none) of so many */
-  aimW: number; handW: number; pitch: number; bash: number; bashT: number
+  aimW: number; handW: number; held: number; clock: number; pitch: number; bash: number; bashT: number
   capeT: number; back: number; cyaw: number; hair: Float32Array; hyaw: number
   /** the Spy: his glass, the seconds he stands about, his hood */
   raise: number; still: number; hood: number[]; ax: number; pv: number; yaw: number
@@ -81,7 +81,7 @@ export interface Fig {
   /** where the blade is, in his own frame (metres): its middle and its tip; whether it leaves a trail */
   mid: V; tip: V; trail: boolean
 }
-const fig = (row: number): Fig => ({ phase: 0, gait: 0, idle: 0, air: 0, rise: 0, crouch: 0, cv: 0, left: false, fell: 0, falling: false, guard: 0, hold: 0, speed: 0, acc: 0, loop: 0, kind: 2, swing: -1, was: -1, shot: -1, shotDraw: 0.34, aimW: 0, handW: 0, pitch: 0, bash: -1, bashT: 0.42, arrow: false, shown: new Float32Array(N), carry: new Float32Array(N), carried: false, cape: new Float32Array(5 * 4 * 14), capeT: 0, back: -20, cyaw: 0, hair: new Float32Array(16), hyaw: 0, raise: 0, still: 0, hood: [0, 0, 0, 0, 0, 0], ax: 0, pv: 0, yaw: 0, wrist: new THREE.Quaternion(), row, fresh: true, plant: 0, landed: 0, skid: false, down: 3, mid: new THREE.Vector3(), tip: new THREE.Vector3(), trail: false })
+const fig = (row: number): Fig => ({ phase: 0, gait: 0, idle: 0, air: 0, rise: 0, crouch: 0, cv: 0, left: false, fell: 0, falling: false, guard: 0, hold: 0, speed: 0, acc: 0, loop: 0, kind: 2, swing: -1, was: -1, shot: -1, shotDraw: 0.34, aimW: 0, handW: 0, held: 0, clock: 0, pitch: 0, bash: -1, bashT: 0.42, arrow: false, shown: new Float32Array(N), carry: new Float32Array(N), carried: false, cape: new Float32Array(5 * 4 * 14), capeT: 0, back: -20, cyaw: 0, hair: new Float32Array(16), hyaw: 0, raise: 0, still: 0, hood: [0, 0, 0, 0, 0, 0], ax: 0, pv: 0, yaw: 0, wrist: new THREE.Quaternion(), row, fresh: true, plant: 0, landed: 0, skid: false, down: 3, mid: new THREE.Vector3(), tip: new THREE.Vector3(), trail: false })
 
 /** the way the blade and the glass point as modelled (ahead, right, up) */
 const BLADE = at(0.841, 0, 0.541).normalize(), GLASS = at(0.83867, -0.05693, 0.54166).normalize()
@@ -348,7 +348,11 @@ export class Rig {
         const foreAim = this.hold(SQ, up, v1.copy(aim).negate()).multiply(B0.frame), c0 = v1.copy(cheek).addScaledVector(up, -0.08).sub(v2.copy(this.off[I.Bow]).applyQuaternion(foreAim)).sub(w[B0.arm])
         const bb = c0.dot(aim), under = bb * bb - c0.lengthSq() + this.off[B0.fore].lengthSq(), elbow = c0.addScaledVector(aim, -bb + (under > 0 ? Math.sqrt(under) : 0)).normalize()
         t2.setFromUnitVectors(v2.copy(this.off[B0.fore]).normalize().applyQuaternion(chest), elbow).multiply(chest)
-        q[B0.arm].slerp(t2, aimW); rel[B0.arm].copy(chest).invert().multiply(q[B0.arm]); t2.copy(q[B0.fore]).slerp(foreAim, aimW); rel[B0.fore].copy(q[B0.arm]).invert().multiply(t2)
+        q[B0.arm].slerp(t2, aimW); rel[B0.arm].copy(chest).invert().multiply(q[B0.arm]); t2.copy(q[B0.fore]).slerp(foreAim, aimW)
+        // (the Spy's bow arm trembles while the string is held: two uneven shakes, up and across, coming on over a moment; HoldTremble)
+        f.held = this.name === 'U_Spy' && f.shot > 2 * this.reach + 0.97 * f.shotDraw && f.shot < 2 * this.reach + f.shotDraw ? f.held + dt : 0
+        if (f.held > 0) { const c = (f.clock += dt), k = 1.2 * D * smooth(f.held / 0.35) * aimW; t2.premultiply(t3.setFromAxisAngle(v1.copy(up), k * (S(c * 33 + 1.3) * 0.6 + S(c * 19 + 0.4) * 0.4))).premultiply(t3.setFromAxisAngle(v1.copy(up).cross(aim), k * (S(c * 41) * 0.62 + S(c * 27) * 0.38))) }
+        rel[B0.fore].copy(q[B0.arm]).invert().multiply(t2)
         for (let b = B0.arm; b < this.n; b++) if (b === B0.arm || this.under(b, B0.arm)) solve(b)
         // the bow as it now stands: where the string rests, where the arrow lies, how far back the string can come
         const K = I.Bow, bq = q[K], shotWay = SS.copy(B0.back).applyQuaternion(bq).negate(), brace = SB.copy(B0.mid).addScaledVector(B0.along, 0.08).applyQuaternion(bq).add(w[K]), shelf = SH.copy(B0.along).multiplyScalar(0.08).applyQuaternion(bq).add(w[K])

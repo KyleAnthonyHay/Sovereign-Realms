@@ -1,7 +1,7 @@
 # Sovereign Realms on the web
 
-The game remade for the browser: TypeScript and three.js (WebGL 2), no engine. First pass: one map, **Baal-Perazim**,
-alone against the commander or with friends.
+The game remade for the browser: TypeScript and three.js (WebGL 2), no engine. It is the whole PC game on one map, **Baal-Perazim**,
+alone against the commander or with friends; the other maps follow.
 
 ## Run it
 
@@ -13,52 +13,61 @@ alone against the commander or with friends.
 
 ## Multiplayer
 
-One player opens a room and shares its four-letter code or link. Up to six players sit on two sides; players of one
-side share a realm, and a side with nobody on it is led by the commander. On a home network friends open the address
-`npm run serve` prints. To play over the internet the same server has to run on a public machine (`PORT` sets the port;
-put it behind https and the page uses `wss` by itself). `VITE_SERVER=wss://...` at build time points the page at a server
-elsewhere.
+One player hosts a match and shares its six-letter code or link. Up to six players sit on two sides, drawn by lot or set
+by the host; players of one side share a realm, and a side with nobody on it is led by the commander. Only the host
+pauses; the match ends when the host leaves. Both sides need the same build: the lobby says so if a page is older.
+On a home network friends open the address `npm run serve` prints (the firewall must let node through). To play over
+the internet the same server has to run on a public machine (`PORT` sets the port; put it behind https and the page uses
+`wss` by itself). `VITE_SERVER=wss://...` at build time points the page at a server elsewhere. Deploy page and server together.
 
 Only orders travel. The server (`server/server.ts`) gathers them ten times a second and gives every browser the same
 turn; each browser works the battle out alone (`src/net`, `src/sim`). So **nothing in `src/sim`, `src/net/orders.ts`,
-`src/core/nav.ts` or `src/core/map.ts` may use** `Math.sin/cos/atan2/hypot/pow`, `**`, `Math.random`, clocks, or the
-camera and picture: engines round those differently and the battles would part. Use `src/core/det.ts` and `world.random()`.
-`tests/lockstep.test.ts` holds this up. A browser that drops out rejoins by itself and replays the battle.
+`src/core/nav.ts`, `map.ts` or `ships.ts` may use** `Math.sin/cos/atan2/hypot/pow`, `**`, `Math.random`, clocks, or the
+camera and picture: engines round those differently and the battles would part. Use `src/core/det.ts` and `world.rnd()`.
+`tests/lockstep.test.ts` holds this up. A browser that drops out comes back by itself or with the code: it replays the
+orders it missed, or after two minutes away takes the battle's state from another player (`MISSED` on the server, in turns).
 
 ## Where things are
 
 | | |
 |---|---|
-| `src/sim` | the battle: 20 steps a second, commander in `ai.ts` |
-| `src/net` | orders, rooms |
-| `src/render` | ground, cliffs, water, props, troops, effects, shadows |
+| `src/sim` | the battle, 20 steps a second: troops, buildings, ships, siege, the Temple |
+| `src/sim/ai` | the enemy commander: what his side has seen, six postures, squads, raids, siege, fleet, ferrying |
+| `src/net` | orders, rooms, snapshots |
+| `src/render` | ground, water and its simulation (`fluid.ts`), props, troops, effects, shadows |
+| `src/input` | camera, the hero in hand, gamepad |
 | `src/game.ts` | mouse, keys, what is chosen; every action goes out as an order |
 | `src/ui`, `src/main.ts` | panels, menus, the loop |
 | `tools` | the bake: turns the Unreal project's Blender exports and map data into `public/` |
 
 The baked files are kept in the repo, so the game runs without the bake. To bake again, `tools/lib.mjs` names the source
-checkout (read only); then `npm run bake`.
+checkout (read only); then `npm run bake`, and after it `node tools/bake-models.mjs --own` (our own small models),
+`--extra "^U_CatTower$"` (the tower's engine), `bake-sway.mjs` (cloth), `bake-tops.mjs` (how high buildings stand, for
+arrows; needed after any change of a building's model) and `hallcam.mjs` (the Temple's walls for the camera).
 
-## What was ported from the PC game
+## Playing
 
-Rules, numbers and behaviour come from `Source/SovereignRealms`; where a web file follows an original one it says so.
+F1 lists all keys. The ones worth knowing:
 
-- **Ships**: troop ship, galleon and scout boat; boarding, sailing, landing, unloading, storming, broadsides, harbour repairs.
-- **The Lion of Judah and horses**: the prayer at the altar (seven minutes), riding, flight, the pounce, the stable.
-- **Heroes in hand**: third and first person, the bows held and let go, the Spy's spyglass and tree climbing, the king's
-  sword drawn from its scabbard.
-- **Command**: formations, control groups, stances, patrol, guard, roam, aimed shots, aimed catapult towers, troops who
-  make way for heroes and Builders.
-- **Day and night**: a 20 minute day with the original's hours, torches, belt lanterns, lamplight, villagers who flee to
-  their doors. "Day and night" in Settings holds it at noon.
-- **Saved battles**: a battle is kept as its list of orders in the browser and replayed on Continue; saved by itself every
-  minute and on leaving. Raise `RULES_AGE` in `src/core/saves.ts` whenever a rule in `src/sim` changes.
-- **DEV tools**: F10, when playing alone only.
+- **Overview**: left click chooses, twice plays the unit; Alt+click takes all of a kind; right click orders, Shift queues,
+  X stops (Builders: repair); Shift+1-6 makes a platoon (Ctrl+1-6 in full screen); H opens the big map, `.` the next free Builder, `,` the
+  last alert; N the postcard; holding Alt shows a button's card at once.
+- **Hero**: V first person, Tab between hero and overview, F draws the sword, R commands, Shift mounts, a right click works
+  the Temple's doors; the Lion of Judah comes after a prayer at the altar. A catapult can be driven by hand too.
+- **Building**: free plans, T turns, Shift lays several, Builders clear trees and boulders, yards train by themselves with Auto.
+- **Ships**: buy at the dock, right click boards, L unloads, archers shoot from the decks, an enemy's landed ship is stormed.
+- **Gamepad**: left stick walks or pans, right turns and zooms, Y hero or overview, A jump, X sword, RB strike, RT bow, LB lock.
+- **Saves**: five slots, F5 and F9, and one by itself every three minutes and on leaving. A save is the battle's whole state
+  (`src/net/snapshot.ts`, format `SNAP`) with its orders beside it. Raise `RULES_AGE` in `src/core/saves.ts` whenever a
+  rule in `src/sim` changes; older saves still open from their state.
+- **Settings**: graphics (Smart holds 60 frames a second by itself), resolution, camera angle, look speed, sounds, songs, fog.
+- **DEV MODE**: New Game > Standard switches to Dev Blank or Dev Max; F10 opens the panel, F7 takes the other side.
 
-## Differences from the PC game
+## Not possible in a browser
 
-- Left out: the walkable temple (the prayer is ordered at the castle), the commander ferrying troops by ship, wreck
-  pieces, Builders clearing boulders, wandering fireflies, F7 (playing the other side), Alt tooltips (details show on
-  hover), songs, touch controls.
-- Only the king and Jonathan have hands in first person.
-- F3 shows frame rate and triangle counts.
+- Ctrl+1-6 in an ordinary tab: Chrome keeps them for its tabs. In full screen (https or localhost) they work; Shift or Alt do always.
+- Turning the view with two fingers on a trackpad: only Safari tells a page of it.
+- Quit (a page cannot close a tab the player opened), setting the monitor's resolution (Settings changes the points drawn
+  instead), frames without VSync, a page that is itself the server (rooms go through `server/server.ts`).
+
+The commander claims a mine first: this map starts both sides without one, and the PC game's order of building waits for gold there.

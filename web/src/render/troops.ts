@@ -377,7 +377,7 @@ export class Troops {
         // his shot and his blow with the bow, by the same clocks as the clips are drawn with
         if (bowman) {
           const all = drawOf(u.kind); g.shotDraw = all - 2 * F!.rig.reach; g.pitch = l.pitch
-          g.shot = rate >= 0 && (clip === 'attack' || clip === 'rideAttack') ? (rate <= 0.64 ? (rate / 0.64) * all : all + ((rate - 0.64) / 0.36) * 0.24) : -1
+          g.shot = rate >= 0 && (clip === 'attack' || clip === 'rideAttack') ? (rate <= 0.64 ? (rate / 0.64) * all * 0.999 : all + ((rate - 0.64) / 0.36) * 0.24) : -1
           g.bash = clip === 'bash' ? rate * 0.42 : -1
         }
         F!.rig.pose(g, u, F!.data, F!.width, step, yaw, u.vx, u.vy, cut, l.cut, draw, seated, l.side, scale, this.arms.has(name) ? e : 0); F!.used = true
